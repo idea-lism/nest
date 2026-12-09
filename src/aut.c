@@ -114,6 +114,34 @@ void aut_action(Aut* a, int32_t state, int32_t action_id) {
   }
 }
 
+void aut_backward(Aut* a) {
+  int32_t old_init = a->max_state + 1; // old state 0 moves here, state 0 becomes the new init
+  for (size_t i = 0; i < darray_size(a->nfa_trans); i++) {
+    NfaTrans* t = &a->nfa_trans[i];
+    int32_t from = t->from;
+    t->from = t->to == 0 ? old_init : t->to;
+    t->to = from == 0 ? old_init : from;
+  }
+  for (size_t i = 0; i < darray_size(a->eps_trans); i++) {
+    EpsTrans* e = &a->eps_trans[i];
+    int32_t from = e->from;
+    e->from = e->to == 0 ? old_init : e->to;
+    e->to = from == 0 ? old_init : from;
+  }
+  int32_t* old_actions = a->state_actions;
+  a->state_actions = NULL;
+  for (int32_t s = 0; s < (int32_t)darray_size(old_actions); s++) {
+    if (old_actions[s] == 0) {
+      continue;
+    }
+    assert(old_actions[s] > 0);
+    aut_epsilon(a, 0, s == 0 ? old_init : s);
+    aut_action(a, old_init, old_actions[s]); // marks acceptance only, the forward match picked the action
+  }
+  darray_del(old_actions);
+  a->optimized = 0;
+}
+
 static Bitset* _epsilon_closure(Bitset* states, EpsTrans* eps, int neps, int nstates, int32_t* sa, int32_t sa_n,
                                 int32_t* out_action) {
   Bitset* result = bitset_or(states, states);
@@ -515,4 +543,3 @@ int32_t aut_dfa_nstates(Aut* a) {
   }
   return (int32_t)darray_size(a->dfa_states);
 }
-

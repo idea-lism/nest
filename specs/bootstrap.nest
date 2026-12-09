@@ -62,7 +62,7 @@ vpa = /\s*\[\[vpa\]\]\n/ .begin {
 
 scope = "{" .begin {
   *vpa_commons
-  "-" @re_reverse_start
+  "-" @re_backward_start
   "}" .end
   *noise
 }
@@ -222,18 +222,18 @@ scope = @nl* scope_line+<@nl> @nl*
 lit_scope = @nl* re_str+<@nl> @nl*
 
 scope_line = [
-  re re_reverse? action*
-  re_str re_reverse? action*
+  re re_backward? action*
+  re_str re_backward? action*
   @pseudo_frag_eof action*
-  @re_frag_id re_reverse? action*
+  @re_frag_id re_backward? action*
   @vpa_id action*
   @module_id
 ]
 
 ### Regex AST rules
 
-# move cursor back by reverse-parsing a regexp
-re_reverse = @re_reverse_start [
+# move cursor back by backward-parsing a regexp
+re_backward = @re_backward_start [
   re
   re_str
   @re_frag_id

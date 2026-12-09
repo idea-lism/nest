@@ -22,5 +22,6 @@ void aut_del(Aut* dfa);
 void aut_transition(Aut* dfa, TransitionDef tdef, DebugInfo di);
 void aut_epsilon(Aut* dfa, int32_t from_state, int32_t to_state);
 void aut_action(Aut* dfa, int32_t state, int32_t action_id);
+void aut_backward(Aut* dfa);
 void aut_optimize(Aut* dfa);
 int32_t aut_dfa_nstates(Aut* dfa);

@@ -19,7 +19,7 @@ exe "test_symtab",
   srcs: %w[test/test_symtab.c src/symtab.c src/darray.c src/xmalloc.c]
 
 exe "test_aut",
-  srcs: %w[test/test_aut.c src/aut.c src/bitset.c src/darray.c src/xmalloc.c]
+  srcs: %w[test/test_aut.c src/bitset.c src/darray.c src/xmalloc.c]
 
 exe "test_re",
   srcs: %w[test/test_re.c src/re.c src/aut.c src/bitset.c src/darray.c src/xmalloc.c],

@@ -36,6 +36,16 @@ void aut_epsilon(Aut* a, int32_t from_state, int32_t to_state);
 // PRESERVING-RULE: determinize/minimize must preserve the action for the same input.
 void aut_action(Aut* a, int32_t state, int32_t action_id);
 
+// Make the NFA backward in place: the result matches the input fed back to front.
+// Every edge flips; the old init becomes the only accept state, and the new
+// init 0 reaches the old accept states by epsilon.
+// Use (`-/.../`): after the forward pattern matches, its matched chars are fed
+// back to front, and the cursor moves back, shrinking the matched range for
+// later token actions / parsing. The forward match already picked the action
+// (MIN-RULE applies before), so backward actions only mark acceptance.
+// Asserts no -1 action.
+void aut_backward(Aut* a);
+
 // Subset construction, then partition-refinement minimization.
 // Merged states keep the minimum action ID. Coalesces adjacent ranges.
 void aut_optimize(Aut* a);
