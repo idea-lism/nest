@@ -115,7 +115,10 @@ static void test_spec_example(void) {
   assert(out);
   fputs("#pragma once\n", out);
   Bitset* literals = _literals();
-  tree_gen(c.rules, &names.tokens, &names.tags, literals, "calc", out);
+  tree_gen_declarations(c.rules, &names.tokens, &names.tags, literals, "calc", out);
+  fputs("\n#ifdef CALC_IMPLEMENTATION\n\n", out);
+  tree_gen_getters(c.rules, &names.tokens, &names.tags, literals, "calc", out);
+  fputs("\n#endif\n", out);
   bitset_del(literals);
   fclose(out);
 
@@ -348,8 +351,8 @@ static void test_random_grammars(void) {
     }
     char prefix[16];
     sprintf(prefix, "g%d", accepted++);
-    fprintf(header, "#define G%s_IMPLEMENTATION\n", prefix + 1);
-    tree_gen(c.rules, &names.tokens, &names.tags, literals, prefix, header);
+    tree_gen_declarations(c.rules, &names.tokens, &names.tags, literals, prefix, header);
+    tree_gen_getters(c.rules, &names.tokens, &names.tags, literals, prefix, header);
     _write_walker(out, c.rules, &names.tags, prefix);
     fprintf(out, "static void %s_test(void) {\n", prefix);
     for (int32_t i = 0; i < 10; i++) {

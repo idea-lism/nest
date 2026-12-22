@@ -24,6 +24,18 @@ lib "mir",
 lib "ustr",
   srcs: %w[src/ustr.c src/ustr_neon.c src/ustr_avx.c src/xmalloc.c]
 
+amalgamate "build/nest_runtime.c",
+  src: %w[src/ustr.c src/ustr_neon.c src/ustr_avx.c src/darray.c src/tree.c src/ll_parser.c src/lexer.c],
+  include_dirs: %w[src],
+  static: true
+
+gen_str_header "build/nest_runtime.inc", from: "build/nest_runtime.c"
+
+exe "nest",
+  srcs: %w[src/nest.c src/header_gen.c src/tree_gen.c src/post_process.c src/parse.c src/c_keyword.c src/vpa_gen.c src/ll.c src/ll_gen.c src/aut_gen.c src/aut.c src/re.c src/re_ir.c src/symtab.c src/codegen.c src/bitset.c src/darray.c src/xmalloc.c],
+  deps: %w[ustr mir],
+  order_deps: %w[build/nest_runtime.inc]
+
 exe "bench_ustr",
   srcs: %w[test/bench_ustr.c src/ustr_naive.c],
   deps: %w[ustr]
@@ -89,6 +101,9 @@ exe "test_post_process",
 exe "test_bootstrap",
   srcs: %w[test/test_bootstrap.c src/post_process.c src/parse.c src/c_keyword.c src/lexer.c src/vpa_gen.c src/ll_parser.c src/tree.c src/ll.c src/ll_gen.c src/aut_gen.c src/aut.c src/re.c src/re_ir.c src/symtab.c src/codegen.c src/bitset.c src/darray.c src/xmalloc.c],
   deps: %w[ustr mir]
+
+exe "test_nest", # runs `nest`
+  srcs: %w[test/test_nest.c src/xmalloc.c]
 
 exe "test_codegen",
   srcs: %w[test/test_codegen.c src/codegen.c src/darray.c src/xmalloc.c],

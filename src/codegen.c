@@ -1,6 +1,7 @@
 #include "codegen.h"
 #include "darray.h"
 
+#include <ctype.h>
 #include <mir2c/mir2c.h>
 
 void codegen_write_c(MIR_context_t ctx, MIR_module_t module, const char* runtime, FILE* out) {
@@ -32,4 +33,26 @@ static void _branch(MIR_context_t ctx, MIR_item_t func, MIR_op_t value, CodegenR
 
 void codegen_branch(MIR_context_t ctx, MIR_item_t func, MIR_op_t value, CodegenRanges ranges) {
   _branch(ctx, func, value, ranges, 0, darray_size(ranges) - 1);
+}
+
+void codegen_camel(FILE* out, const char* name) {
+  bool is_start = true;
+  for (; *name; name++) {
+    if (*name != '_') {
+      fputc(is_start ? toupper((unsigned char)*name) : *name, out);
+    }
+    is_start = *name == '_';
+  }
+}
+
+void codegen_template(FILE* out, const char* prefix, const char* text) {
+  for (; *text; text++) {
+    if (*text == '$') {
+      fputs(prefix, out);
+    } else if (*text == '@') {
+      codegen_camel(out, prefix);
+    } else {
+      fputc(*text, out);
+    }
+  }
 }

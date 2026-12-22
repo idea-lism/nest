@@ -10,7 +10,7 @@ Implementations must follow specs. Specs are the user's area: propose changes, d
 
 ## Current state
 
-Refactor in progress. The old LLVM IR backend, PEG backend, token tree, and `nest` CLI are removed. Only the reusable core and its tests are built. `src/g4.c`, `src/g4.nest`, `benchmark/`, `examples/`, and `test/examples/` are kept for later phases but are not built or run.
+Refactor in progress. The old LLVM IR and PEG backends are removed. `nest v` and `nest c` work on the new pipeline, the other commands are missing. `src/g4.c`, `src/g4.nest`, `benchmark/`, `examples/`, and `test/examples/` are kept for later phases but are not built or run.
 
 ## Project tree
 
@@ -40,6 +40,8 @@ nest/
 │   ├── tree_gen.c / .h       # rules -> C structs and getters for the parse tree
 │   ├── parse.c / parse.h     # .nest source -> scopes and rules, names resolved
 │   ├── post_process.c / .h   # ParseState -> macros inlined, branches tagged, grammar checked
+│   ├── header_gen.c / .h     # ParseState -> <prefix>.h: API, runtime, lexer, parser, getters
+│   ├── nest.c                # the `nest` command: v, c
 │   ├── vpa.h                 # VPA/scoped-lexer data types
 │   ├── vpa_gen.c / .h        # scopes -> MIR: scanners, lookahead, actions
 │   ├── lexer.c / .h          # runtime lexer: scope stack, feeds the parser, skips old scopes after an edit
@@ -79,6 +81,7 @@ nest/
 │   ├── test_parse.c          # structure, regexp matches, every error, bootstrap.nest, damaged sources
 │   ├── test_post_process.c   # every check, with positions
 │   ├── test_bootstrap.c      # the parser generated from bootstrap.nest vs parse.c
+│   ├── test_nest.c           # runs `nest`, compiles the headers: parse, edit, undo, hooks, errors
 │   ├── test_re.c             # ReRange add/merge/negate/ignore-case
 │   ├── test_re_ir.c          # ReIr emit/clone/literal build/validate
 │   ├── test_symtab.c         # intern/find/get/count
@@ -107,7 +110,7 @@ nest/
 │   ├── vpa.md                # live: VPA types, semantics, generated code, runtime lexer
 │   ├── bootstrap.nest        # grammar reference, LL(1) syntax
 │   ├── building.md           # build conventions
-│   ├── cli.md                # `nest` CLI; no implementation yet
+│   ├── cli.md                # `nest` CLI
 │   ├── example_test.md       # end-to-end test contract; no runner yet
 │   └── g4.md                 # .g4 importer design; deferred
 │
@@ -118,8 +121,8 @@ nest/
 ├── scripts/
 │   ├── test                  # build + run every test_* binary
 │   ├── bench                 # build + run every bench_* binary
-│   ├── amalgamate.rb         # single-file amalgamation helper; unused by current build
-│   ├── gen_str_header.rb     # C string-literal header generator; unused by current build
+│   ├── amalgamate.rb  # pastes the runtime into one file, for the generated header
+│   ├── gen_str_header.rb  # a file as a C array, for `nest` itself
 │   ├── kotlin_main_closure.rb    # helper for the g4/Kotlin retarget
 │   └── kotlin_parser_closure.rb  # helper for the g4/Kotlin retarget
 │

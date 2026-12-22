@@ -1,4 +1,5 @@
 #include "tree_gen.h"
+#include "codegen.h"
 #include "darray.h"
 #include "ll_intern.h"
 
@@ -192,29 +193,12 @@ typedef struct {
   int32_t choice_at;
 } Gen;
 
-static void _camel(FILE* out, const char* name) {
-  bool is_start = true;
-  for (; *name; name++) {
-    if (*name != '_') {
-      fputc(is_start ? toupper((unsigned char)*name) : *name, out);
-    }
-    is_start = *name == '_';
-  }
-}
-
 // Expand a template, `#` is the current rule's name in camel case.
-static void _template(Gen* g, const char* text, const char* rule_name) {
-  for (; *text; text++) {
-    if (*text == '$') {
-      fputs(g->prefix, g->out);
-    } else if (*text == '@') {
-      _camel(g->out, g->prefix);
-    } else if (*text == '#' && rule_name) {
-      _camel(g->out, rule_name);
-    } else {
-      fputc(*text, g->out);
-    }
-  }
+static void _template(Gen* g, const char* text) { codegen_template(g->out, g->prefix, text); }
+
+static void _struct_name(Gen* g, LlRule* rule) {
+  codegen_camel(g->out, g->prefix);
+  codegen_camel(g->out, rule->name);
 }
 
 // --- Lay out a rule ---
@@ -334,12 +318,16 @@ static void _struct(Gen* g, LlRule* rule) {
     fputs("  } is;\n", g->out);
   }
   for (int32_t i = 0; i < (int32_t)symtab_count(&g->fields); i++) {
-    _template(g, "  @Ref ", NULL);
+    _template(g, "  @Ref ");
     fprintf(g->out, "%s;\n", symtab_get(&g->fields, i));
   }
-  _template(g, "} @#;\n\n@# $_", rule->name);
+  fputs("} ", g->out);
+  _struct_name(g, rule);
+  fputs(";\n\n", g->out);
+  _struct_name(g, rule);
+  _template(g, " $_");
   fprintf(g->out, "%s", rule->name);
-  _template(g, "_get(@Ref ref);\n", NULL);
+  _template(g, "_get(@Ref ref);\n");
 }
 
 static void _indent(Gen* g, int32_t depth) { fprintf(g->out, "%*s", depth * 2, ""); }
@@ -359,22 +347,22 @@ static Slot* _assign(Gen* g) {
 
 static void _load_symbol(Gen* g, LlSymbol symbol) {
   _assign(g);
-  _template(g, "_$_take(&at, ", NULL);
-  _template(g, _kind(g, symbol), NULL);
+  _template(g, "_$_take(&at, ");
+  _template(g, _kind(g, symbol));
   fputs(");\n", g->out);
 }
 
 static void _load_repetition(Gen* g, LlUnit* unit, int32_t depth) {
   bool has_separator = unit->separator && !_is_literal(g, unit->separator);
   if (has_separator) {
-    _template(g, "@Ref first = ", NULL);
+    _template(g, "@Ref first = ");
   } else {
     _assign(g);
   }
-  _template(g, "_$_elements(&at, ", NULL);
-  _template(g, _kind(g, unit->symbol), NULL);
+  _template(g, "_$_elements(&at, ");
+  _template(g, _kind(g, unit->symbol));
   fputs(", ", g->out);
-  _template(g, has_separator ? _kind(g, unit->separator) : "_@Nothing", NULL);
+  _template(g, has_separator ? _kind(g, unit->separator) : "_@Nothing");
   fputs(");\n", g->out);
   if (!has_separator) {
     return;
@@ -385,7 +373,7 @@ static void _load_repetition(Gen* g, LlUnit* unit, int32_t depth) {
     _indent(g, depth);
   }
   _assign(g);
-  _template(g, "_$_other(first);\n", NULL);
+  _template(g, "_$_other(first);\n");
 }
 
 static void _load_units(Gen* g, LlUnits units, int32_t depth);
@@ -453,20 +441,24 @@ static void _load_units(Gen* g, LlUnits units, int32_t depth) {
 }
 
 static void _getter(Gen* g, LlRule* rule) {
-  _template(g, "\n@# $_", rule->name);
+  fputc('\n', g->out);
+  _struct_name(g, rule);
+  _template(g, " $_");
   fputs(rule->name, g->out);
-  _template(g, "_get(@Ref ref) {\n  @# node = {", rule->name);
+  _template(g, "_get(@Ref ref) {\n  ");
+  _struct_name(g, rule);
+  fputs(" node = {", g->out);
   int32_t field_size = (int32_t)symtab_count(&g->fields);
   for (int32_t i = 0; i < field_size; i++) {
     fprintf(g->out, "%s.%s.empty = true", i ? ", " : "", symtab_get(&g->fields, i));
   }
   fputs(field_size ? "};\n" : "0};\n", g->out);
   if (rule->scope_id) {
-    _template(g, "  if ($_failed(ref)) {\n    return node;\n  }\n", NULL);
+    _template(g, "  if ($_failed(ref)) {\n    return node;\n  }\n");
   }
-  _template(g, "  @Ref at = _$_children(ref);\n  (void)at; // literals may leave it unused\n", NULL);
+  _template(g, "  @Ref at = _$_children(ref);\n  (void)at; // literals may leave it unused\n");
   if (g->choice_bitsize) {
-    _template(g, "  uint32_t choices = _$_choices(&at, ", NULL);
+    _template(g, "  uint32_t choices = _$_choices(&at, ");
     fprintf(g->out, "%d);\n  (void)choices;\n", (g->choice_bitsize + 7) / 8);
   }
   _load_units(g, rule->units, 1);
@@ -483,16 +475,15 @@ static void _each_rule(Gen* g, void (*write)(Gen* g, LlRule* rule)) {
   }
 }
 
-void tree_gen(LlRules rules, Symtab* tokens, Symtab* tags, Bitset* literals, const char* prefix, FILE* out) {
+void tree_gen_declarations(LlRules rules, Symtab* tokens, Symtab* tags, Bitset* literals, const char* prefix,
+                           FILE* out) {
   Gen g = {.rules = rules, .tokens = tokens, .tags = tags, .literals = literals, .prefix = prefix, .out = out};
-  _template(&g, DECLARATIONS, NULL);
+  codegen_template(out, prefix, DECLARATIONS);
   _each_rule(&g, _struct);
-  fputs("\n#ifdef ", out);
-  for (const char* p = prefix; *p; p++) {
-    fputc(toupper((unsigned char)*p), out);
-  }
-  fputs("_IMPLEMENTATION\n\n", out);
-  _template(&g, HELPERS, NULL);
+}
+
+void tree_gen_getters(LlRules rules, Symtab* tokens, Symtab* tags, Bitset* literals, const char* prefix, FILE* out) {
+  Gen g = {.rules = rules, .tokens = tokens, .tags = tags, .literals = literals, .prefix = prefix, .out = out};
+  codegen_template(out, prefix, HELPERS);
   _each_rule(&g, _getter);
-  fputs("\n#endif\n", out);
 }

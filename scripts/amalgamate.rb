@@ -3,77 +3,72 @@
 require 'fileutils'
 
 # scripts/amalgamate.rb — amalgamate C source files
-# Usage: ruby scripts/amalgamate.rb [-i include_dir]... input1.c [input2.c ...] output.c
+# Usage: ruby scripts/amalgamate.rb [-s] [-i include_dir]... input1.c [input2.c ...] output.c
 #
 # Reads input files line by line, removes all #pragma once,
 # and recursively inlines #include "xxx.h" from include dirs.
+#
+# -s: the result is pasted into another source file.
+#     Functions declared in the headers become static, and so do their definitions.
+#     `_name` functions of foo.c become `_foo_name`, since files may use the same names.
 
+$is_static = !ARGV.delete("-s").nil?
 include_dirs = []
 inputs = []
-output = nil
 
-i = 0
-while i < ARGV.size
-  if ARGV[i] == "-i" && i + 1 < ARGV.size
-    include_dirs << ARGV[i + 1]
-    i += 2
+args = ARGV.dup
+while (arg = args.shift)
+  if arg == "-i"
+    include_dirs << args.shift
   else
-    inputs << ARGV[i]
-    i += 1
+    inputs << arg
   end
 end
 
 output = inputs.pop
 
 if inputs.empty? || output.nil?
-  abort "usage: amalgamate.rb [-i dir]... input1 [input2 ...] output"
+  abort "usage: amalgamate.rb [-s] [-i dir]... input1 [input2 ...] output"
 end
+
+PROTOTYPE = /^(?!typedef|static|extern)(?=\w[\w\s*]*\()/
 
 $included = {}
 $include_dirs = include_dirs
 
 def find_header(name)
-  $include_dirs.each do |dir|
-    path = File.join(dir, name)
-    return path if File.exist?(path)
-  end
-  nil
+  $include_dirs.map { |dir| File.join(dir, name) }.find { |path| File.exist?(path) }
+end
+
+def read(path)
+  text = File.read(path)
+  return text unless $is_static
+  return text.gsub(PROTOTYPE, "static ") if path.end_with?(".h")
+  names = text.scan(/^static [^;=]*?\b_(\w+)\(/).flatten.uniq
+  text.gsub(/\b_(#{names.join('|')})\b/) { "_#{File.basename(path, '.c')}_#{$1}" }
 end
 
 def process_file(path)
-  lines = []
-  File.readlines(path).each do |line|
+  read(path).lines.flat_map do |line|
     case line
     when /^#pragma once/
-      # don't emit, common_header_gen already emits one, and amalgamated impl doesn't need any
-    when /^#include\s*</
-      # system include, pass through
-      lines << line
+      [] # the includer has its own
     when /^#include\s+"([^"]+)"/
       header_name = $1
-      unless $included[header_name]
-        header_path = find_header(header_name)
-        if header_path
-          $included[header_name] = true
-          lines.concat(process_file(header_path))
-        else
-          # header not found in include dirs, keep as-is
-          lines << line
-        end
+      header_path = find_header(header_name)
+      if header_path.nil?
+        [line] # not found in include dirs, keep as-is
+      elsif $included[header_name]
+        []
+      else
+        $included[header_name] = true
+        process_file(header_path)
       end
-      # if already included, skip
     else
-      lines << line
+      [line]
     end
   end
-  lines
-end
-
-result = []
-inputs.each do |input|
-  result.concat(process_file(input))
 end
 
 FileUtils.mkdir_p(File.dirname(output))
-File.write(output, result.join)
-puts "Amalgamation successful: #{output}"
+File.write(output, inputs.flat_map { |input| process_file(input) }.join)

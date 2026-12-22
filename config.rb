@@ -41,8 +41,9 @@ def exe name, srcs:, deps: [], ext_libs: [], extra_objs: [], order_deps: []
   $exes << { name: name, srcs: srcs, deps: deps, ext_libs: ext_libs, extra_objs: extra_objs, order_deps: order_deps }
 end
 
-def amalgamate name, src:, include_dirs: []
-  $amalgamates << { src: src, output: name, include_dirs: include_dirs }
+# static: to paste the result into another source file
+def amalgamate name, src:, include_dirs: [], static: false
+  $amalgamates << { src: src, output: name, include_dirs: include_dirs, static: static }
 end
 
 def debug cflags:
@@ -188,9 +189,9 @@ build format: format #{ALL_SRCS}
 
   # Amalgamate
   $amalgamates.each do |am|
-    flags = am[:include_dirs].map { |d| "-i #{d}" }.join(' ')
+    flags = [("-s" if am[:static]), *am[:include_dirs].map { |d| "-i #{d}" }].compact.join(' ')
     src_files = am[:src].join(' ')
-    dep_files = Dir.glob(am[:include_dirs].map { |d| "#{d}/*.{c,h}" }).sort.join(' ')
+    dep_files = (Dir.glob(am[:include_dirs].map { |d| "#{d}/*.h" }).sort + %w[scripts/amalgamate.rb]).join(' ')
     f.puts "build #{am[:output]}: amalgamate #{src_files} | #{dep_files}"
     f.puts "  flags = #{flags}"
     f.puts ""

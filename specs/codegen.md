@@ -4,7 +4,7 @@ Lexers and parsers are generated as [MIR](https://github.com/vnmakarov/mir). The
 
 - `nest c`: one header. Declarations, then under `<PREFIX>_IMPLEMENTATION` the runtime source + the MIR module as C, by mir2c.
 - `nest l`, `nest p`: the same module, by MIR's JIT.
-- The runtime is `ustr`, `darray`, `tree`, `ll_parser` and `lexer`. In the header it is `static`, and the user only sees functions with the prefix: `calc_tree_new`, `calc_tree_del`, `calc_ustr_new`, `calc_ustr_del`, `calc_parse`, `calc_edit`, and the getters.
+- The runtime is `ustr`, `darray`, `tree`, `ll_parser` and `lexer`. In the header it is `static`, and the user only sees functions with the prefix ([cli](cli.md)), so two parsers fit in one program.
 - DFAs and the LL(1) prediction table become branches, not data tables.
 
 ```c

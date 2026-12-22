@@ -29,7 +29,7 @@
 
 - `-p <prefix>`, or `--prefix=<prefix>`: required. Generated functions are prefixed `<prefix>_`.
   - must match `[a-zA-Z]\w*`, max 64 chars.
-  - `parse`, `ustr`, `load`, `lex` are reserved: report "prefix name preserved" and exit.
+  - `parse`, `ustr`, `load`, `lex`, `ll`, `tree` are reserved: report "prefix name preserved" and exit.
 - Pipeline: parse `.nest` → post_process → LL(1) analysis → vpa_gen → MIR → C.
 
 ### generated `<prefix>.h`
@@ -39,7 +39,23 @@ Single self-contained header. Including it gives the declarations and the [tree]
 - the runtime.
 - the grammar's lexer and parser, as C translated from MIR.
 - the input is the whole text as a `ustr`, no read callback.
-- `tok_name()`: maps every `TOK_*` id to its lowercase name.
+- `<prefix>_tok_name()`: maps every `<PREFIX>_TOK_*` and `<PREFIX>_SCOPE_*` id to its name.
+- the API, next to the getters:
+
+```c
+char* calc_ustr_new(size_t bytesize, const char* text); // NULL if it is not UTF-8
+void calc_ustr_del(char* text);
+CalcSlice calc_slice(const char* text, CalcSpan span); // the bytes of a span
+
+CalcTree* calc_tree_new(void); // holds all versions
+void calc_tree_del(CalcTree* tree);
+
+// `user`: data for the hooks, and `save` / `load` of their state (see vpa.md)
+CalcVersion calc_parse(CalcTree* tree, const char* text, CalcUser user);
+CalcVersion calc_edit(CalcTree* tree, const char* text, CalcEdit edit, CalcUser user);
+CalcError* calc_errors(const CalcTree* tree, CalcVersion version, int32_t* size); // free() the result
+```
+
 - `main(argc, argv)`, only with `<PREFIX>_MAIN` defined, for tests: reads file `argv[1]` with `ustr_from_file`, runs `<prefix>_parse()`, prints errors, token list, and AST in the [example test](example_test.md) format.
 
 ## example

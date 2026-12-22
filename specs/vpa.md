@@ -106,8 +106,8 @@ Units run in order.
 - A user hook with `%effect` returns a bitset of its declared effects. Selected
   effects run in declaration order; 0 is a no-op; an undeclared bit is fatal.
   A hook without `%effect` has its return value ignored.
-- The user defines hook `.is_type` as `int32_t <prefix>_hook_is_type(void* user, <Prefix>Span span)`: `user` is the
-  pointer given to `<prefix>_parse`, `span` the match. Hook predicates have the same form.
+- The user defines hook `.is_type` as `int32_t <prefix>_hook_is_type(void* data, <Prefix>Span span)`: `data` is
+  from the `<Prefix>User` given to `<prefix>_parse`, `span` the match. Hook predicates have the same form.
 - An empty action is valid: consume input and commit progress without emitting
   a term or running a hook.
 - Greedy match: run the DFA until it cannot move, then take the last accepting
@@ -164,7 +164,7 @@ controls whether `.begin` also attaches a new LL(1) parser instance.
 - `.begin` of a scope with a parser calls `ll_begin` ([ll](ll.md)): the parent
   gets one scope term and is suspended until `.end` calls `ll_end`.
 - `.begin` / `.end` of a scope without a parser only move the scope stack.
-- The scope's `eof_action`, if any, fires at end of input. The scope then ends, with or without `.end`.
+- The scope's `eof_action`, if any, fires at end of input. It has `.end` or `.fail` ([post process](post_process.md)).
 
 ## Output contract
 

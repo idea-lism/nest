@@ -16,3 +16,7 @@ typedef CodegenRange* CodegenRanges;
 
 // Jump by value, with a binary search. Ranges are ascending, the last one also takes everything above.
 void codegen_branch(MIR_context_t ctx, MIR_item_t func, MIR_op_t value, CodegenRanges ranges);
+
+// Write a piece of C: `$` stands for the prefix, `@` for the prefix in camel case.
+void codegen_template(FILE* out, const char* prefix, const char* text);
+void codegen_camel(FILE* out, const char* name);

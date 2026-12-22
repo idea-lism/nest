@@ -115,7 +115,9 @@ for (CalcRef r = calc_list_get(ref).item; !r.empty; r = calc_next(r)) {
 
 ```c
 // Names come from the symtabs that assigned the ids. `literals`: ids of the tokens written as "...".
-void tree_gen(LlRules rules, Symtab* tokens, Symtab* tags, Bitset* literals, const char* prefix, FILE* out);
+void tree_gen_declarations(LlRules rules, Symtab* tokens, Symtab* tags, Bitset* literals, const char* prefix,
+                           FILE* out);
+void tree_gen_getters(LlRules rules, Symtab* tokens, Symtab* tags, Bitset* literals, const char* prefix, FILE* out);
 ```
 
 - `CalcRef` is a small value: the tree and an offset, so it stays valid when versions are added. Getters don't allocate.
