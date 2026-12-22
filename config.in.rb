@@ -1,3 +1,21 @@
+MIR_COMMIT = "c2ae8a86c62969899af3d5bdfa2d4b56afe1eb31"
+MIR_DIR = "build/mir-#{MIR_COMMIT[0, 8]}" # a new commit gets a new download
+
+fetch MIR_DIR,
+  from: "https://raw.githubusercontent.com/vnmakarov/mir/#{MIR_COMMIT}",
+  files: %w[
+    LICENSE
+    mir.c mir.h mir-interp.c mir-alloc.h mir-alloc-default.c mir-code-alloc.h mir-code-alloc-default.c
+    mir-bitmap.h mir-dlist.h mir-hash.h mir-htab.h mir-reduce.h mir-varr.h
+    mir-aarch64.c mir-aarch64.h mir-x86_64.c mir-x86_64.h
+    mir-gen.c mir-gen.h mir-gen-aarch64.c mir-gen-x86_64.c real-time.h
+    mir2c/mir2c.c mir2c/mir2c.h
+  ]
+
+lib "mir",
+  srcs: %W[#{MIR_DIR}/mir.c #{MIR_DIR}/mir-gen.c #{MIR_DIR}/mir2c/mir2c.c],
+  cflags: "-std=gnu11 -w"
+
 lib "ustr",
   srcs: %w[src/ustr.c src/ustr_neon.c src/ustr_avx.c src/xmalloc.c]
 
@@ -28,6 +46,10 @@ exe "test_re",
 exe "test_re_ir",
   srcs: %w[test/test_re_ir.c src/re.c src/re_ir.c src/aut.c src/bitset.c src/darray.c src/xmalloc.c],
   deps: %w[ustr]
+
+exe "test_codegen",
+  srcs: %w[test/test_codegen.c src/codegen.c],
+  deps: %w[mir]
 
 debug    cflags: "-O0 -g -fsanitize=address -fsanitize=undefined -DXMALLOC_TRACE"
 release  cflags: "-O2"

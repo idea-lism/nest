@@ -10,9 +10,8 @@
 #define HOOK_ID_BEGIN 1
 #define HOOK_ID_END 2
 #define HOOK_ID_FAIL 3
-#define HOOK_ID_UNPARSE 4
-#define HOOK_ID_NOOP 5
-#define HOOK_ID_BUILTIN_COUNT 6
+#define HOOK_ID_NOOP 4
+#define HOOK_ID_BUILTIN_COUNT 5
 
 // action_unit_id > 0: maps to token_id
 // action_unit_id < 0: maps to -hook_id

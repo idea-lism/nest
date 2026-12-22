@@ -124,7 +124,7 @@
       "patterns": [
         {
           "name": "support.function.builtin.hook.nest",
-          "match": "\\.(?:begin|end|fail|unparse|noop)\\b"
+          "match": "\\.(?:begin|end|fail|noop)\\b"
         },
         {
           "name": "entity.name.function.hook.nest",

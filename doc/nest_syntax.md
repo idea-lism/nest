@@ -67,7 +67,6 @@ Each rule can have zero or more actions appended:
 | `.begin` | Push scope |
 | `.end` | Pop scope |
 | `.fail` | Signal parse failure |
-| `.unparse` | Unparse (put back matched input) |
 | `.noop` | No operation (placeholder) |
 | `.user_hook` | User-defined hook (`.` prefix, lowercase identifier) |
 

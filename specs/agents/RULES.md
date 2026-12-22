@@ -3,9 +3,10 @@
 Input driven parser.
 
 1. A Vpa compiler.
-   - Regex patterns → NFA → DFA (minimized) → bytecode
+   - Regex patterns → NFA → DFA (minimized) → MIR
 2. A LL(1) parser.
-   - Matching bytecode
+   - Prediction table → MIR
+3. MIR → C ([codegen](../codegen.md))
 
 IMPLEMENTATION MUST FOLLOW SPECS.
 

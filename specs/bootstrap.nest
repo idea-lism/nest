@@ -140,16 +140,21 @@ re_ref = /\\{/ .begin {
 }
 
 charclass = /\[\^?/ .set_cc_kind .begin {
-  ""&"/" .end # populate error to regexp
+  "" &"/" .end # populate error to regexp
   /\]/ .end
   /-/ @range_sep
-  *chars
+  *escapes
+  /[^\/]/ @char # a literal slash is written \/
 }
 
-*chars = {
+*escapes = {
   /\\{\h+\}/ @codepoint
   /\\[bfnrtv]/ @c_escape
   /\\./ @plain_escape
+}
+
+*chars = {
+  *escapes
   /./ @char
 }
 

@@ -47,6 +47,7 @@ struct Aut {
   int32_t max_state;
   DfaState* dfa_states;
   DfaTrans* dfa_trans;
+  Accept initial_accept; // the empty match, transitions carry the rest
 
   int optimized;
 };
@@ -208,6 +209,7 @@ static void _determinize(Aut* a, Bitset* initial, NfaTrans* nfa, int nnfa, EpsTr
 
   Bitset* start = _epsilon_closure(initial, eps, neps, nstates);
   darray_push(a->dfa_states, ((DfaState){.nfa_states = start}));
+  a->initial_accept = _accept(a, start);
 
   int32_t* splits = darray_new(sizeof(int32_t), 0);
   for (int i = 0; i < nnfa; i++) {

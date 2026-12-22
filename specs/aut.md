@@ -47,11 +47,10 @@ void aut_epsilon(Aut* a, int32_t from_state, int32_t to_state);
 void aut_action(Aut* a, int32_t state, int32_t action_id);
 
 // Mark an action as conditional: a runtime predicate may reject it.
-// Asserts at most AUT_MAX_CONDITIONALS per automaton.
 void aut_conditional(Aut* a, int32_t action_id);
 
 // Subset construction, then partition-refinement minimization.
-// States merge only if no input tells their Accepts apart. Coalesces adjacent ranges.
+// Coalesces adjacent ranges.
 void aut_optimize(Aut* a);
 
 // Determinizes on demand if aut_optimize() was not called.

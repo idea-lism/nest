@@ -26,6 +26,7 @@ nest/
 ├── README.md                 # stale: still describes the removed LLVM/PEG pipeline
 │
 ├── src/
+│   ├── codegen.c / codegen.h # MIR module + runtime source -> one C file
 │   ├── aut.c / aut.h         # NFA->DFA builder: transitions, epsilon, actions, determinize, minimize
 │   ├── re.c / re.h           # regex builder on aut: ranges, groups, forks, actions; ReLex line-pattern compiler
 │   ├── re_ir.c / re_ir.h     # flat regex IR: emit, clone, validate, execute into Re
@@ -46,6 +47,8 @@ nest/
 │   ├── bench_ustr.c          # ustr throughput benchmark
 │   ├── test_aut.c            # aut lifecycle + optimize reduces states
 │   ├── test_bitset.c         # bitset set operations
+│   ├── test_codegen.c       # one MIR module, JIT and as compiled C
+│   ├── codegen_runtime.h    # runtime for test_codegen
 │   ├── test_re.c             # ReRange add/merge/negate/ignore-case
 │   ├── test_re_ir.c          # ReIr emit/clone/literal build/validate
 │   ├── test_symtab.c         # intern/find/get/count
@@ -61,6 +64,7 @@ nest/
 │   ├── re.md                 # live: regex builder and ReLex
 │   ├── re_ir.md              # live: flat regex IR
 │   ├── bitset.md             # live: bitset interface
+│   ├── codegen.md            # MIR code generator: outputs, mir2c limits
 │   ├── darray.md             # live: darray interface
 │   ├── symtab.md             # live: symtab interface
 │   ├── ustr.md               # live: ustr interface

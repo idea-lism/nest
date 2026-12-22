@@ -5,7 +5,7 @@ Read [status.md](status.md) for the pre-refactor audit. Specs are user area: pro
 ## Goals
 
 1. **LL(1) parser** replaces the PEG backend. No packrat memoization, no coloring, no token-array materialization for parsing.
-2. **Bytecode VM** replaces LLVM IR emission + clang. `nest c` output = one self-contained `<prefix>.c` (runtime VM + bytecode). No clang anywhere, including nest's own bootstrap.
+2. **MIR code generator** replaces LLVM IR emission + clang: we emit [MIR](https://github.com/vnmakarov/mir), mir2c turns it into C. `nest c` output = one self-contained `<prefix>.c` (runtime + generated C). No clang anywhere, including nest's own bootstrap.
 3. **Specs slimmed** to key ideas, data structures, interfaces.
 4. **Syntax tweaks** so `.nest` grammars fit LL(1).
 
@@ -27,7 +27,7 @@ Each subsystem goes through the same three steps, never skipping:
 - **Built and green:** `ustr`, `darray`, `bitset`, `symtab`, `xmalloc`, `re`, `re_ir`, `aut`, plus their tests. `ninja` succeeds.
 - **Dormant, kept as reference:** `src/g4.c`, `src/g4.nest`, `benchmark/`, `examples/`, `test/examples/`.
 - **Stale:** `specs/g4.md`, `doc/nest_syntax.md`, `doc/lex_tricks.md`. Old binaries in `build/*/` still get picked up by `scripts/test` and abort.
-- **Missing:** `ll1.md`, `vm.md`, runtime/VM source, generator source, CLI.
+- **Missing:** runtime source, generators (`vpa_gen`, LL(1)), CLI. `codegen.c` only has the MIR → C step.
 
 ## Target architecture (end state)
 
@@ -35,9 +35,9 @@ Each subsystem goes through the same three steps, never skipping:
 .nest src → parse_nest (LL(1), self-hosted eventually) → ParseState
          → post_process (macro inline, VPA validation)
          → LL(1) analysis (FIRST/FOLLOW, conflict errors)
-         → vpa_gen: per-scope DFA (NFA→DFA→minimize) → bytecode/tables
-         → codegen: <prefix>.c = bytecode (lexer tables + LL(1) parse program) + runtime
-         → runtime: embedded interpreter (token streaming, parse, errors)
+         → vpa_gen: per-scope DFA (NFA→DFA→minimize) → MIR
+         → codegen: <prefix>.c = runtime + C translated from MIR (lexer + LL(1) parser)
+         → runtime: embedded C (token streaming, parse stack, errors)
 ```
 
 Survive: ustr/darray/bitset/symtab/xmalloc, re + re_ir, aut minus codegen, vpa core, parse + post_process cores, g4 (retargeted).
@@ -71,27 +71,27 @@ Accept: every built module has a spec that names its invariants; impl unchanged.
 #### P2 — New backend specs `[!]` (needs design decisions, see below)
 Write, from the target design, not from old code:
 - `vpa.md` — done.
-- `vm.md` — bytecode format, lexer table format, runtime interface, error reporting.
-- `ll1.md` — FIRST/FOLLOW analysis, conflict = compile error, parse program / token streaming, recovery.
+- `codegen.md` — generated functions and MIR → C drafted. Runtime interface, error reporting still open.
+- `ll.md` — interface drafted. FIRST/FOLLOW analysis, conflict = compile error, parse program / token streaming, recovery.
 - `cli.md`, `example_test.md` — done.
 - `g4.md` — slim to the mapping key ideas to the LL(1) form.
 - `doc/nest_syntax.md` — rewritten for the LL(1) syntax.
 
-Blocked until the user settles: bytecode/table encoding, LL(1) token streaming model, error/recovery contract, syntax tweaks, g4 emission target. Record answers in the spec itself; do not guess.
+Blocked until the user settles: runtime interface, syntax tweaks, g4 emission target. Record answers in the spec itself; do not guess.
 
 Accept: spec set complete; a reader can implement the backend from specs alone; no references to removed machinery.
 
 ### Stage 3 — Re-implement
 
-#### P3 — Lexer codegen + VM `[!]` (blocked: P2 `vm.md`, `vpa.md`)
-`vpa_gen`: scoped regex → NFA → DFA → minimize → tables; runtime VM executes lexer bytecode. Implement `nest l`.
+#### P3 — Lexer codegen `[!]` (blocked: P2 `codegen.md`)
+`vpa_gen`: scoped regex → NFA → DFA → minimize → MIR, run with MIR's JIT. Implement `nest l`.
 
 Accept: `nest l` on calc/json token definitions prints the expected token list; differential test vs a reference matcher.
 
-#### P4 — LL(1) parser `[!]` (blocked: P2 `ll1.md`)
-FIRST/FOLLOW with conflict errors carrying rule/line; parse program emitted as bytecode; runtime parses the token stream. Implement `nest c`.
+#### P4 — LL(1) parser `[!]` (blocked: P2 `ll.md`)
+FIRST/FOLLOW with conflict errors carrying rule/line; prediction emitted as MIR; runtime parses the token stream. Implement `nest c`.
 
-Accept: calc + clike + json parse via VM; conflict grammars fail with rule/line; brute-force FIRST/FOLLOW cross-check.
+Accept: calc + clike + json parse via generated C; conflict grammars fail with rule/line; brute-force FIRST/FOLLOW cross-check.
 
 #### P5 — Bootstrap `[ ]`
 Rebuild nest itself with its own output: no clang, `nest_lex` generated at build time, then the full grammar. Sync `specs/bootstrap.nest` ↔ the implemented grammar.
@@ -101,7 +101,7 @@ Accept: nest builds from source with only cc; bootstrap grammar parses itself.
 #### P6 — g4 retarget + kotlin `[!]` (blocked: P4, g4 emission target)
 Emission half of `g4.c` targets the LL(1) form; regenerate the kotlin grammar. Compile and run it, or consciously drop it.
 
-Accept: kotlin `.g4` → `.nest` → VM in bounded time.
+Accept: kotlin `.g4` → `.nest` → C in bounded time.
 
 #### P7 — Fixtures, tests, benchmarks `[ ]`
 Restore `examples/`, `test/examples/`, `benchmark/` against the new pipeline. Test bar from status.md "Lessons for the new backend": property/differential tests on spec invariants; execute generated code; no text-grep, presence-only, new/del tests. Fix stale link lines in the example/bench runners; decide the comparison set.

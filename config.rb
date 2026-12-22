@@ -14,12 +14,27 @@ $libs = []
 $exes = []
 $amalgamates = []
 $mode_cflags = {}
+$system_includes = []
 $extra_ninja = ""
 $extra_defaults = []
 
 
-def lib name, srcs:
-  $libs << { name: name, srcs: srcs }
+# cflags: replaces the project's base flags, for third-party sources
+def lib name, srcs:, cflags: nil
+  $libs << { name: name, srcs: srcs, cflags: cflags }
+end
+
+# Download missing files into dir, and add dir to the system include path
+def fetch dir, from:, files:
+  $system_includes << dir
+  files.each do |file|
+    dst = "#{dir}/#{file}"
+    next if File.exist?(dst)
+    puts "Downloading #{dst}..."
+    FileUtils.mkdir_p(File.dirname(dst))
+    data = URI.open("#{from}/#{file}", &:read)
+    File.binwrite(dst, data)
+  end
 end
 
 def exe name, srcs:, deps: [], ext_libs: [], extra_objs: [], order_deps: []
@@ -85,7 +100,8 @@ BUILDDIR = "build/#{MODE}"
 require_relative "config.in.rb"
 
 EXTRA_CFLAGS = $mode_cflags.fetch(MODE, "")
-CFLAGS = "#{BASE_CFLAGS} #{EXTRA_CFLAGS}".strip
+INCLUDE_FLAGS = $system_includes.map { |dir| "-isystem #{dir}" }.join(' ')
+CFLAGS = "#{BASE_CFLAGS} #{INCLUDE_FLAGS} #{EXTRA_CFLAGS}".strip
 
 link_flags = (EXTRA_CFLAGS.include?("sanitize") || EXTRA_CFLAGS.include?("coverage")) ? EXTRA_CFLAGS : ""
 
@@ -97,6 +113,11 @@ builddir = #{BUILDDIR}
 
 rule cc
   command = #{CC} #{CFLAGS} -MMD -MF $out.d -c $in -o $out
+  depfile = $out.d
+  description = CC $in
+
+rule cc_lib
+  command = #{CC} $cflags #{INCLUDE_FLAGS} #{EXTRA_CFLAGS} -MMD -MF $out.d -c $in -o $out
   depfile = $out.d
   description = CC $in
 
@@ -137,7 +158,8 @@ build format: format #{ALL_SRCS}
     objs = lib[:srcs].map do |src|
       obj = "#{BUILDDIR}/#{src.sub(/\.c$/, '.o')}"
       unless emitted[obj]
-        f.puts "build #{obj}: cc #{src}"
+        f.puts "build #{obj}: #{lib[:cflags] ? 'cc_lib' : 'cc'} #{src}"
+        f.puts "  cflags = #{lib[:cflags]}" if lib[:cflags]
         emitted[obj] = true
       end
       obj

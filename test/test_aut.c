@@ -44,7 +44,7 @@ TEST(test_optimize_reduces_states) {
 // Accept after feeding all of input; empty if the DFA gets stuck.
 static Accept _dfa_match(Aut* a, const char* input) {
   int32_t state = 0;
-  Accept accept = {0};
+  Accept accept = a->initial_accept;
   for (const char* p = input; *p; p++) {
     DfaTrans* hit = NULL;
     for (size_t i = 0; i < darray_size(a->dfa_trans); i++) {
@@ -129,6 +129,28 @@ TEST(test_max_conditionals) {
   }
   aut_optimize(a);
   _assert_actions(a, "a", actions, AUT_MAX_CONDITIONALS + 1);
+  aut_del(a);
+}
+
+TEST(test_empty_match) {
+  Aut* a = aut_new();
+  aut_transition(a, (TransitionDef){0, 1, 'a', 'a'}, (DebugInfo){0});
+  aut_epsilon(a, 0, 2);
+  aut_action(a, 1, 3);
+  aut_action(a, 2, 1);
+  aut_action(a, 0, 2);
+  aut_conditional(a, 1);
+  aut_optimize(a);
+  ASSERT_ACTIONS(a, "", 1, 2);
+  ASSERT_ACTIONS(a, "a", 3);
+  aut_del(a);
+}
+
+TEST(test_only_empty_match) {
+  Aut* a = aut_new();
+  aut_action(a, 0, 1);
+  aut_optimize(a);
+  ASSERT_ACTIONS(a, "", 1);
   aut_del(a);
 }
 
@@ -255,7 +277,7 @@ static size_t _fuzz_expected(const FuzzNfa* n, const char* input, int32_t* out) 
 
 // PRESERVING-RULE: every input over {a,b,c} up to FUZZ_INPUT_SIZE gives the NFA's list
 static void _fuzz_check(Aut* a, const FuzzNfa* n) {
-  for (int32_t size = 1, count = 3; size <= FUZZ_INPUT_SIZE; size++, count *= 3) {
+  for (int32_t size = 0, count = 1; size <= FUZZ_INPUT_SIZE; size++, count *= 3) {
     for (int32_t code = 0; code < count; code++) {
       char input[FUZZ_INPUT_SIZE + 1] = {0};
       for (int32_t i = 0, rest = code; i < size; i++, rest /= 3) {
@@ -289,6 +311,8 @@ int main(void) {
   RUN(test_conditional_keeps_fallbacks);
   RUN(test_all_conditional);
   RUN(test_max_conditionals);
+  RUN(test_empty_match);
+  RUN(test_only_empty_match);
   RUN(test_only_reachable_fallbacks_block_merging);
   RUN(test_preserves_accepts);
   printf("all ok\n");

@@ -6,8 +6,8 @@ not a token tree. Each event is fed immediately to the LL(1) parser of the
 innermost active scope that has one; the scope stack is the feed path. No token
 array or token chunk is materialized for parsing.
 
-This spec fixes the input contract and VPA semantics only. Table encoding,
-generation, and runtime output are [vm](vm.md) concerns.
+This spec fixes the input contract and VPA semantics only. Generation and
+runtime output are [codegen](codegen.md) concerns.
 
 ## Input
 
@@ -57,7 +57,7 @@ typedef struct {
   VpaUnit leader;       // every scope except main has one
   VpaUnits children;    // body lines: regexp + actions, or scope call
   bool is_macro;        // removed by pp_inline_macros
-  bool has_parser;      // same-name, non-TODO LL(1) rule exists
+  bool has_parser;      // same-name LL(1) rule exists, TODO included
   int32_t eof_action;   // action for VPA_EOF, 0 = none
   int32_t source_line;
   int32_t source_col;
@@ -102,7 +102,7 @@ Units run in order.
   before feeding.
 - `id < 0` runs hook `-id`.
 - Builtins: `.begin` pushes a scope, `.end` pops and completes it, `.fail`
-  aborts lexing, `.unparse` puts the matched input back (no progress).
+  raises a lexer error and skips the rest of the units.
 - A user hook with `%effect` returns a bitset of its declared effects. Selected
   effects run in declaration order; 0 is a no-op; an undeclared bit is fatal.
   A hook without `%effect` has its return value ignored.
@@ -123,20 +123,11 @@ ID &.is_type @type_name
 ID @id
 ```
 
-- Atomic predicate: checked once, after the greedy match has fixed the position.
-  It chooses among the actions accepting there and never shortens the match:
-  `/\d+/ !/[a-z]/` on `12a` rejects `12` and does not retry `1`.
-- `&la` holds if `la` matches a prefix of the remaining input, `!la` if it does
-  not. The check reads ahead only until that is decided. At end of input the
-  remaining input is empty.
-- `&.hook` holds if the user hook returns non-zero for the matched range,
-  `!.hook` if it returns 0. The result is a truth value; `%effect` does not
-  apply.
-- Zero width: the token span, the range passed to hooks, and the cursor all end
-  where `re` ends.
-- An action's own hooks run only once it is chosen. Predicate hooks may run for
-  actions that lose, so they must not have side effects.
-- If every action is rejected, lexing fails.
+- Atomic predicate: checked once, after the greedy match. It never shortens the
+  match: `/\d+/ !/[a-z]/` on `12a` rejects `12` and does not retry `1`.
+- A regexp predicate tests the input after the match, zero width.
+- A hook predicate holds if the hook returns non-zero for the matched range. It
+  may run for actions that lose, so it must not have side effects.
 
 ## Scopes and leader inlining
 
@@ -168,41 +159,35 @@ controls whether `.begin` also attaches a new LL(1) parser instance.
 
 - The innermost active parser receives every term. Scopes without a parser are
   transparent: their terms feed the nearest enclosing parser.
-- On `.begin` of a scope with a parser, create the child parser. The parent
-  parser is suspended; it does not see the child's tokens.
-- On `.end`, finalize the child parser, then feed exactly one scope term to the
-  parent parser. A parse error is recoverable: record it, finish/close the
-  child, and still feed the scope term to the parent.
-- This is why no token chunk is needed: the parent sees one term per
-  materialized scope, at the point the child finishes.
+- `.begin` of a scope with a parser calls `ll_begin` ([ll](ll.md)): the parent
+  gets one scope term and is suspended until `.end` calls `ll_end`.
 - `.begin` / `.end` of a scope without a parser only move the scope stack.
-- The scope's `eof_action`, if any, fires at end of input before the final
-  mismatch.
-- Lexer failure is fatal: no acceptable action, `.fail`, or an undeclared
-  `%effect` bit stops scanning immediately.
+- The scope's `eof_action`, if any, fires at end of input.
 
 ## Output contract
 
-Each scope yields one DFA (states, transition ranges, `Accept`s) and
-an EOF action id. Actions with a lookahead are conditional in [aut](aut.md), so
-each scope also has a table from `Accept.conditionals` bit to action id. The
-action table above is emitted alongside it. Term ids are
-the `action_unit_id` contract; `TOK_*` / `HOOK_*` constants belong to codegen,
-not VPA.
+Each scope yields one DFA and an EOF action id; actions with a lookahead are
+conditional in [aut](aut.md). The action table above is emitted alongside it. Term
+ids are the `action_unit_id` contract; `TOK_*` / `HOOK_*` constants belong to
+codegen, not VPA.
 
 ## Errors
 
-VPA reports only lexer/hook failures and their source spans. Parse error
-records, recovery policy, and message layout live in [ll1](ll1.md) and
-[vm](vm.md).
+Lexer errors are recoverable: report, skip one codepoint (or the `.fail` match),
+stay in the scope. Adjacent errors merge into one. If a scope does not accept end
+of input, report, close it, and try the enclosing scope.
+
+An undeclared `%effect` bit is fatal.
+
+Parse errors: [ll](ll.md).
 
 ## Tests
 
 - Nested scopes, leader inlining, and a scope call from inside a body.
 - Empty-action branches, ignored tokens, and EOF actions.
+- Lexing goes on after each kind of lexer error.
 - `%effect` results: 0, one bit, several bits, an undeclared bit.
-- Lookahead: regexp and hook, positive and negative, at end of input, fallback to another action
-  on the same state, failure when none is left (no shorter match); span excludes
-  the lookahead.
+- Lookahead: regexp and hook, `&` and `!`, at end of input, fallback to the next
+  action on the same state.
 - Feed trace `(scope, term)` for scopes with and without parsers; no token-tree
   assertion.

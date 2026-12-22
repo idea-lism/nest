@@ -1,0 +1,21 @@
+# Code generation
+
+Lexers and parsers are generated as [MIR](https://github.com/vnmakarov/mir). The runtime is plain C.
+
+- `nest c`: runtime source + the MIR module as C, by mir2c.
+- `nest l`, `nest p`: the same module, by MIR's JIT.
+
+```c
+void codegen_write_c(MIR_context_t ctx, MIR_module_t module, const char* runtime, FILE* out);
+```
+
+## mir2c limits
+
+- Pass pointers as `i64`; runtime functions take `int64_t`.
+- No data tables, no `switch`: emit branches.
+- No `uge`: it is printed as `>`. The branch `ubge` is fine.
+
+## Tests
+
+- A module behaves the same through the JIT and as compiled C.
+- Generated scanners agree with a reference matcher on random regexps and inputs.
