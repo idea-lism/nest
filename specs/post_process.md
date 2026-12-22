@@ -45,6 +45,16 @@ foo = a [
 
 Tags become C identifiers in the generated header, so they must be valid identifiers and not C keywords (`src/c_keyword.c`).
 
+### ll rule validity
+
+`bool pp_validate_ll_rules(ParseState* ps);`
+
+- `main` must exist.
+- No repeated rule names.
+- A rule `= sorry` must match a scope.
+- A rule's choices must fit in 32 bits ([tree](tree.md)); report the rule and its bit count.
+- Token and rule names become struct fields, so they must not be C keywords either. `@char : plain_char` is still an error: rename the token.
+
 ### ll: FIRST/FOLLOW conflicts
 
 `bool pp_check_ll1_conflicts(ParseState* ps);`
@@ -57,7 +67,6 @@ For each rule, compute nullable, FIRST and FOLLOW.
 - Left recursion is an error: a rule must not reach itself before consuming a token, directly, through other rules, or after parts that can be empty. Repeating something that can be empty counts too.
 - A rule that can never finish is an error, e.g. `a = @x a`. Look through scope calls here; a `sorry` rule can finish.
 - For interlace `lhs*<rhs>` / `lhs+<rhs>`, report an error when both sides are nullable.
-- An undefined rule call is an error.
 - Report rules unreachable from `main`.
 - Skip `sorry` rules.
 - Do not expand a call across a scope boundary: the scope token is the terminal.
@@ -68,25 +77,17 @@ For each rule, compute nullable, FIRST and FOLLOW.
 
 - A `main` scope must exist, and must contain an `EOF` line.
 - No repeated scope names.
+- `main` has no leader and can't be called.
+- `.begin` is only for the leader of a scope.
+- At most one `EOF` line per scope.
 - Every scope except `main` must have a `.begin` (or a user hook producing the `.begin` effect).
 - Every scope must have one or more `.end` (or a user hook producing the `.end` effect).
 - A leading `re` / `re_str` / `re_frag_id` before the scope bracket must match at least one character.
 - Inside `{ ... }`, after macro expansion, at most one `re` / `re_str` / `re_frag_id` may be empty.
   - An empty branch is a fallback action; the following action must be `.end` or `.fail`.
 - After macro expansion, a scope has at most 64 lines with a lookahead (`AUT_MAX_CONDITIONALS`). Plain lines are not limited.
-- A `b` (binary) regexp is an error for now: a scope is one automaton over codepoints.
 - Actions on a scope call are an error, e.g. `foo @x` inside a scope: only the called scope's own actions run.
 - Report scopes unreachable from `main`.
-
-### ll rule validity
-
-`bool pp_validate_ll_rules(ParseState* ps);`
-
-- `main` must exist.
-- No repeated rule names.
-- A rule `= sorry` must match a scope.
-- A rule's choices must fit in 32 bits ([tree](tree.md)); report the rule and its bit count.
-- Token and rule names become struct fields, so they must not be C keywords either. `@char : plain_char` is still an error: rename the token.
 
 ### vpa & ll
 
@@ -100,6 +101,7 @@ For each rule, compute nullable, FIRST and FOLLOW.
     - Include tokens emitted after the scope's `.begin`.
     - Tokens emitted after `.end` belong to the caller's set.
   - `used_set` contains tokens and scopes. Expand child rules that have no mapped VPA scope.
+  - A user hook may or may not choose `.begin` / `.end`: what follows counts for both scopes.
   - Example:
     1. VPA `foo = /.../ { @a ... }`, `bar = /.../ { @b ... foo ... }`: `bar.emit_set = { @b, foo }`.
     2. LL(1) `foo = @a`, `baz = @c?`, `bar = foo @b baz`, with `baz` not a scope: `bar.used_set = { @b, @c, foo }`.

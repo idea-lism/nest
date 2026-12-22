@@ -28,6 +28,7 @@ void parse_state_free(ParseState* ps);
 ```
 
 It stops at the first error. Names are resolved at the end, so an undefined scope, rule or fragment is a parse error.
+A `b` (binary) regexp is an error for now: a scope is one automaton over codepoints.
 
 The rest of this spec is about generated parsers.
 
@@ -102,4 +103,5 @@ Semantics (also validated in [post process](post_process.md)):
 Should at least check these cases:
 
 - `/[a-]/`, `/[-a]/` regexp with bad range, should report syntax error
+- The parser generated from `bootstrap.nest` accepts and rejects the same sources.
 - Damaged sources end in an error at a place in the source, never in a hang or crash.

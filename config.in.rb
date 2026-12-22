@@ -82,6 +82,14 @@ exe "test_parse",
   srcs: %w[test/test_parse.c src/parse.c src/ll.c src/aut_gen.c src/aut.c src/re.c src/re_ir.c src/symtab.c src/codegen.c src/bitset.c src/darray.c src/xmalloc.c],
   deps: %w[ustr mir]
 
+exe "test_post_process",
+  srcs: %w[test/test_post_process.c src/post_process.c src/parse.c src/c_keyword.c src/ll.c src/aut.c src/re.c src/re_ir.c src/symtab.c src/bitset.c src/darray.c src/xmalloc.c],
+  deps: %w[ustr]
+
+exe "test_bootstrap",
+  srcs: %w[test/test_bootstrap.c src/post_process.c src/parse.c src/c_keyword.c src/lexer.c src/vpa_gen.c src/ll_parser.c src/tree.c src/ll.c src/ll_gen.c src/aut_gen.c src/aut.c src/re.c src/re_ir.c src/symtab.c src/codegen.c src/bitset.c src/darray.c src/xmalloc.c],
+  deps: %w[ustr mir]
+
 exe "test_codegen",
   srcs: %w[test/test_codegen.c src/codegen.c src/darray.c src/xmalloc.c],
   deps: %w[mir]

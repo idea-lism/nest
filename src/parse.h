@@ -16,6 +16,7 @@ typedef struct {
 // Read `.nest` source, a ustr. Fills in `ps`, false on error. Free `ps` in both cases.
 bool parse_nest(ParseState* ps, const char* src);
 void parse_state_free(ParseState* ps);
+void parse_scope_free(VpaScope* scope);
 
 // Only the first error is kept.
 __attribute__((format(printf, 4, 5))) void parse_error(ParseState* ps, int32_t line, int32_t col, const char* fmt, ...);

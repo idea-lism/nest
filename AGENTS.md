@@ -39,6 +39,7 @@ nest/
 │   ├── tree.c / tree.h       # runtime parse tree: immutable pieces, one per scope; errors
 │   ├── tree_gen.c / .h       # rules -> C structs and getters for the parse tree
 │   ├── parse.c / parse.h     # .nest source -> scopes and rules, names resolved
+│   ├── post_process.c / .h   # ParseState -> macros inlined, branches tagged, grammar checked
 │   ├── vpa.h                 # VPA/scoped-lexer data types
 │   ├── vpa_gen.c / .h        # scopes -> MIR: scanners, lookahead, actions
 │   ├── lexer.c / .h          # runtime lexer: scope stack, feeds the parser, skips old scopes after an edit
@@ -76,6 +77,8 @@ nest/
 │   ├── ll_sentence.h         # test helper: grammar -> JIT, random sentences with their expected tree
 │   ├── test_tree_gen.c       # spec example; random grammars walked with the compiled getters
 │   ├── test_parse.c          # structure, regexp matches, every error, bootstrap.nest, damaged sources
+│   ├── test_post_process.c   # every check, with positions
+│   ├── test_bootstrap.c      # the parser generated from bootstrap.nest vs parse.c
 │   ├── test_re.c             # ReRange add/merge/negate/ignore-case
 │   ├── test_re_ir.c          # ReIr emit/clone/literal build/validate
 │   ├── test_symtab.c         # intern/find/get/count
@@ -100,7 +103,7 @@ nest/
 │   ├── parse.md              # scoped LL(1) parser design; no implementation yet
 │   ├── ll.md                 # live: LL(1) analysis, generated code, runtime parser
 │   ├── tree.md               # live: parse tree layout and access API
-│   ├── post_process.md       # LL(1) post-process passes; no implementation yet
+│   ├── post_process.md       # LL(1) post-process passes
 │   ├── vpa.md                # live: VPA types, semantics, generated code, runtime lexer
 │   ├── bootstrap.nest        # grammar reference, LL(1) syntax
 │   ├── building.md           # build conventions

@@ -883,7 +883,12 @@ static bool _is_ll_symbol(Parser* p) {
 }
 
 static void _branch_line(Parser* p, LlBranches* branches) {
-  darray_push(*branches, ((LlBranch){.units = darray_new(sizeof(LlUnit), 0)}));
+  LlBranch new_branch = {
+      .units = darray_new(sizeof(LlUnit), 0),
+      .source_line = p->token.line,
+      .source_col = p->token.col,
+  };
+  darray_push(*branches, new_branch);
   LlBranch* branch = &(*branches)[darray_size(*branches) - 1];
   if (p->token.kind != T_TAG_ID) {
     do {
@@ -1093,15 +1098,19 @@ static void _free_ll_units(LlUnits units) {
   darray_del(units);
 }
 
+void parse_scope_free(VpaScope* scope) {
+  XFREE(scope->name);
+  _free_unit(&scope->leader);
+  for (size_t i = 0; i < darray_size(scope->children); i++) {
+    _free_unit(&scope->children[i]);
+  }
+  darray_del(scope->children);
+}
+
 void parse_state_free(ParseState* ps) {
   VpaGenInput* vpa = &ps->vpa;
   for (size_t i = 0; i < darray_size(vpa->scopes); i++) {
-    XFREE(vpa->scopes[i].name);
-    _free_unit(&vpa->scopes[i].leader);
-    for (size_t j = 0; j < darray_size(vpa->scopes[i].children); j++) {
-      _free_unit(&vpa->scopes[i].children[j]);
-    }
-    darray_del(vpa->scopes[i].children);
+    parse_scope_free(&vpa->scopes[i]);
   }
   darray_del(vpa->scopes);
   for (size_t i = 0; i < darray_size(vpa->effect_decls); i++) {
