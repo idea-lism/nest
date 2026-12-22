@@ -45,10 +45,10 @@ nest/
 │
 ├── test/
 │   ├── bench_ustr.c          # ustr throughput benchmark
-│   ├── test_aut.c            # aut lifecycle + optimize reduces states
+│   ├── test_aut.c            # MIN-RULE, conditionals, empty match, minimization, NFA fuzz
 │   ├── test_bitset.c         # bitset set operations
-│   ├── test_codegen.c       # one MIR module, JIT and as compiled C
-│   ├── codegen_runtime.h    # runtime for test_codegen
+│   ├── test_codegen.c        # one MIR module, JIT and as compiled C
+│   ├── codegen_runtime.h     # runtime for test_codegen
 │   ├── test_re.c             # ReRange add/merge/negate/ignore-case
 │   ├── test_re_ir.c          # ReIr emit/clone/literal build/validate
 │   ├── test_symtab.c         # intern/find/get/count
@@ -58,6 +58,7 @@ nest/
 │
 ├── specs/
 │   ├── agents/
+│   │   ├── GOAL.md           # goals that guide decisions
 │   │   ├── RULES.md          # coding rules and conventions
 │   │   └── review.md         # review criteria
 │   ├── aut.md                # live: aut interface and action rules
@@ -70,6 +71,7 @@ nest/
 │   ├── ustr.md               # live: ustr interface
 │   ├── xmalloc.md            # live: allocator and leak tracing
 │   ├── parse.md              # scoped LL(1) parser design; no implementation yet
+│   ├── ll.md                 # LL(1) parser interface; no implementation yet
 │   ├── post_process.md       # LL(1) post-process passes; no implementation yet
 │   ├── vpa.md                # live: VPA types, semantics, token feed; no implementation yet
 │   ├── bootstrap.nest        # grammar reference, LL(1) syntax

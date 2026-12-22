@@ -4,6 +4,7 @@ Lexers and parsers are generated as [MIR](https://github.com/vnmakarov/mir). The
 
 - `nest c`: runtime source + the MIR module as C, by mir2c.
 - `nest l`, `nest p`: the same module, by MIR's JIT.
+- DFAs and the LL(1) prediction table become branches, not data tables.
 
 ```c
 void codegen_write_c(MIR_context_t ctx, MIR_module_t module, const char* runtime, FILE* out);
@@ -12,7 +13,7 @@ void codegen_write_c(MIR_context_t ctx, MIR_module_t module, const char* runtime
 ## mir2c limits
 
 - Pass pointers as `i64`; runtime functions take `int64_t`.
-- No data tables, no `switch`: emit branches.
+- No `switch`.
 - No `uge`: it is printed as `>`. The branch `ubge` is fine.
 
 ## Tests

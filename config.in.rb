@@ -1,3 +1,7 @@
+fetch "build",
+  from: "https://raw.githubusercontent.com/sheredom/subprocess.h/b49c56e9fe214488493021017bf3954b91c7c1f5",
+  files: %w[subprocess.h]
+
 MIR_COMMIT = "c2ae8a86c62969899af3d5bdfa2d4b56afe1eb31"
 MIR_DIR = "build/mir-#{MIR_COMMIT[0, 8]}" # a new commit gets a new download
 
@@ -14,7 +18,8 @@ fetch MIR_DIR,
 
 lib "mir",
   srcs: %W[#{MIR_DIR}/mir.c #{MIR_DIR}/mir-gen.c #{MIR_DIR}/mir2c/mir2c.c],
-  cflags: "-std=gnu11 -w"
+  cflags: "-std=gnu11 -w",
+  includes: [MIR_DIR]
 
 lib "ustr",
   srcs: %w[src/ustr.c src/ustr_neon.c src/ustr_avx.c src/xmalloc.c]

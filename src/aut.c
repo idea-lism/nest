@@ -54,6 +54,7 @@ struct Aut {
 
 Aut* aut_new(void) {
   Aut* a = XCALLOC(1, sizeof(Aut));
+  a->nfa_actions = darray_new(sizeof(NfaAction), 0);
   a->conditional_actions = darray_new(sizeof(int32_t), 0);
   a->max_state = -1;
   return a;
@@ -111,9 +112,6 @@ void aut_action(Aut* a, int32_t state, int32_t action_id) {
     return;
   }
   _track_state(a, state);
-  if (!a->nfa_actions) {
-    a->nfa_actions = darray_new(sizeof(NfaAction), 0);
-  }
   darray_push(a->nfa_actions, ((NfaAction){state, action_id}));
 }
 
@@ -159,29 +157,28 @@ static Bitset* _epsilon_closure(Bitset* states, EpsTrans* eps, int neps, int nst
 
 static Accept _accept(Aut* a, Bitset* nfa_states) {
   Accept accept = {0};
-  size_t size = darray_size(a->nfa_actions);
-  for (size_t i = 0; i < size; i++) {
+  for (size_t i = 0; i < darray_size(a->nfa_actions); i++) {
     NfaAction* n = &a->nfa_actions[i];
-    if (bitset_contains(nfa_states, (uint32_t)n->state) && _conditional_bit(a, n->action_id) < 0 &&
-        (accept.action_id == 0 || n->action_id < accept.action_id)) {
+    if (!bitset_contains(nfa_states, (uint32_t)n->state)) {
+      continue;
+    }
+    int32_t bit = _conditional_bit(a, n->action_id);
+    if (bit >= 0) {
+      accept.conditionals |= UINT64_C(1) << bit;
+    } else if (accept.action_id == 0 || n->action_id < accept.action_id) {
       accept.action_id = n->action_id;
     }
   }
   // conditionals after the unconditional action can never be chosen
-  for (size_t i = 0; i < size; i++) {
-    NfaAction* n = &a->nfa_actions[i];
-    int32_t bit = _conditional_bit(a, n->action_id);
-    if (bit >= 0 && bitset_contains(nfa_states, (uint32_t)n->state) &&
-        (accept.action_id == 0 || n->action_id < accept.action_id)) {
-      accept.conditionals |= UINT64_C(1) << bit;
+  for (size_t bit = 0; accept.action_id && bit < darray_size(a->conditional_actions); bit++) {
+    if (a->conditional_actions[bit] > accept.action_id) {
+      accept.conditionals &= ~(UINT64_C(1) << bit);
     }
   }
   return accept;
 }
 
-static bool _accept_equal(Accept x, Accept y) {
-  return x.conditionals == y.conditionals && x.action_id == y.action_id;
-}
+static bool _accept_equal(Accept x, Accept y) { return x.conditionals == y.conditionals && x.action_id == y.action_id; }
 
 static int _cmp_dfa_trans(const void* a, const void* b) {
   const DfaTrans* x = (const DfaTrans*)a;
@@ -549,4 +546,3 @@ int32_t aut_dfa_nstates(Aut* a) {
   }
   return (int32_t)darray_size(a->dfa_states);
 }
-

@@ -10,8 +10,7 @@
 #define HOOK_ID_BEGIN 1
 #define HOOK_ID_END 2
 #define HOOK_ID_FAIL 3
-#define HOOK_ID_NOOP 4
-#define HOOK_ID_BUILTIN_COUNT 5
+#define HOOK_ID_BUILTIN_COUNT 4
 
 // action_unit_id > 0: maps to token_id
 // action_unit_id < 0: maps to -hook_id
@@ -24,12 +23,25 @@ typedef enum {
   VPA_EOF, // matches end of input
 } VpaUnitKind;
 
+typedef enum {
+  VPA_LOOKAHEAD_NONE,
+  VPA_LOOKAHEAD_POSITIVE, // &
+  VPA_LOOKAHEAD_NEGATIVE, // !
+} VpaLookaheadKind;
+
+typedef struct {
+  VpaLookaheadKind kind;
+  ReIr re;         // regexp predicate, NULL if hook_id is set
+  int32_t hook_id; // user hook predicate, 0 = none
+} VpaLookahead;
+
 typedef struct {
   VpaUnitKind kind;
 
   // kind = VPA_RE
-  ReIr re;          // a flattened regexp representation
-  bool binary_mode; // true if tagged with 'b' mode
+  ReIr re;                // a flattened regexp representation
+  bool binary_mode;       // true if tagged with 'b' mode
+  VpaLookahead lookahead; // always NONE on a scope leader
 
   // kind = VPA_CALL
   int32_t call_scope_id;
@@ -75,3 +87,10 @@ typedef struct {
   const char* source_file_name;
   ReFrags re_frags; // owned by ParseState, indexed by frag_id
 } VpaGenInput;
+
+// indexed by action id, entry 0 is the empty action
+typedef struct {
+  VpaActionUnits action_units; // not owned
+  VpaLookahead lookahead;      // not owned
+  int32_t begin_scope_id;      // target of .begin, -1 if none
+} Action;

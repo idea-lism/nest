@@ -11,8 +11,8 @@ main = {
   *others
 }
 
-%effect .str_try_emit = @string | .noop
-%effect .str_try_end = .end | .noop
+%effect .str_try_emit = @string
+%effect .str_try_end = .end
 
 str = /['"]/ .str_start .begin {
   /['"]/ .str_try_emit .str_try_end
