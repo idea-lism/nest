@@ -37,7 +37,7 @@ main = {
 }
 
 vpa = /\s*\[\[vpa\]\]\n/ .begin {
-  /\[\[ll\]\]/ .unparse .end
+  "" &/\[\[ll\]\]/ .end
   *directive_keywords
   *vpa_commons
   scope
@@ -49,7 +49,6 @@ vpa = /\s*\[\[vpa\]\]\n/ .begin {
   /\.begin/ @hook_begin
   /\.end/ @hook_end
   /\.fail/ @hook_fail
-  /\.unparse/ @hook_unparse
   ID @vpa_id
   "EOF" @pseudo_frag_eof
   /[A-Z]\w*/ @re_frag_id
@@ -141,7 +140,7 @@ re_ref = /\\{/ .begin {
 }
 
 charclass = /\[\^?/ .set_cc_kind .begin {
-  "/" .unparse .end # populate error to regexp
+  ""&"/" .end # populate error to regexp
   /\]/ .end
   /-/ @range_sep
   *chars
@@ -194,7 +193,6 @@ effect = [
   @hook_begin
   @hook_end
   @hook_fail
-  @hook_unparse
 ]
 
 define_frag = "%define" @re_frag_id re
@@ -216,7 +214,6 @@ action = [
   @hook_begin
   @hook_end
   @hook_fail
-  @hook_unparse
   @user_hook_id
 ]
 

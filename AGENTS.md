@@ -2,6 +2,8 @@
 
 Must read [specs/agents/RULES.md](specs/agents/RULES.md) before changing code.
 
+Besides RULES, [GOAL](specs/agents/GOAL.md) also guides decisions.
+
 When reviewing code, must also read [specs/agents/review.md](specs/agents/review.md).
 
 Implementations must follow specs. Specs are the user's area: propose changes, don't rewrite them unilaterally.

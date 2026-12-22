@@ -7,6 +7,7 @@
 | command | input | output |
 |---|---|---|
 | `nest l <token_defs.txt> [-m <regexp_case_mode>]` | source on stdin | token list (text) on stdout |
+| `nest v <grammar.nest>` | source on stdin | Validation of the grammar on stdout |
 | `nest p <grammar.nest>` | source on stdin | AST (text) on stdout |
 | `nest c <grammar.nest> -p <prefix>` | — | `<prefix>.c` in the current directory |
 | `nest h` | — | prints `doc/nest_syntax.md` |
