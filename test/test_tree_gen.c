@@ -23,11 +23,11 @@ static void _del_names(Names* names) {
 }
 
 static void _feed(Compiled* c, Derivation* d, Run* r) {
-  *r = _start();
-  r->parser = ll_new(&c->code, r->tree, &r->errors);
+  *r = _start(&c->code);
   for (int32_t i = 0; i < d->event_size; i++) {
     _send(r->parser, d->events[i], d->spans[i]);
   }
+  _finish(r);
   assert(darray_size(r->errors) == (size_t)d->failed_size);
 }
 
@@ -119,11 +119,11 @@ static void test_spec_example(void) {
   bitset_del(literals);
   fclose(out);
 
-  Run r = _start();
+  Tree* tree = tree_new();
   const char* texts[] = {"vnwayvxwayx", "vnn"}; // the second one is an error
   uint32_t versions[2];
   for (int32_t i = 0; i < 2; i++) {
-    LlParser* p = ll_new(&c.code, r.tree, &r.errors);
+    LlParser* p = ll_new(&c.code, tree);
     ll_begin(p, 27 + 'M' - 'A', (Span){0, 0});
     int32_t at = 0;
     for (; texts[i][at]; at++) {
@@ -131,14 +131,16 @@ static void test_spec_example(void) {
     }
     ll_end(p, (Span){at, at});
     ll_del(p);
-    versions[i] = r.tree->root;
-    assert(darray_size(r.errors) == (size_t)i);
+    versions[i] = tree->root;
+    TreeErrors errors = tree_errors(tree, versions[i]);
+    assert(darray_size(errors) == (size_t)i);
+    darray_del(errors);
   }
 
   out = fopen(BUILD_DIR "/calc.c", "w");
   assert(out);
   fputs("#include \"src/tree.h\"\n#define CALC_IMPLEMENTATION\n#include \"calc.h\"\nstatic uint8_t bytes[] = {", out);
-  _write_bytes(out, r.tree);
+  _write_bytes(out, tree);
   fprintf(out,
           "};\nconst CalcTree* calc_tree = &(Tree){.bytes = {bytes, sizeof(bytes)}};\n"
           "const CalcVersion calc_good = %u, calc_broken = %u;\n",
@@ -146,7 +148,7 @@ static void test_spec_example(void) {
   fclose(out);
   _write_file(BUILD_DIR "/calc_user.c", CALC_USER); // sees the declarations only
   _cc_and_run(BUILD_DIR "/calc_user.c", BUILD_DIR "/calc.c", BUILD_DIR "/calc_user");
-  _stop(&r);
+  tree_del(tree);
   _del_names(&names);
   _del_compiled(&c);
 }

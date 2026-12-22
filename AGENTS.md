@@ -36,11 +36,11 @@ nest/
 │   ├── ll_intern.h           # prediction table, shared by ll.c and ll_gen.c
 │   ├── ll_gen.c / ll_gen.h   # prediction table -> MIR function ll_expand
 │   ├── ll_parser.c / .h      # runtime LL(1) parser: terms in, tree and errors out
-│   ├── tree.c / tree.h       # runtime parse tree writer: immutable pieces, one per scope
+│   ├── tree.c / tree.h       # runtime parse tree: immutable pieces, one per scope; errors
 │   ├── tree_gen.c / .h       # rules -> C structs and getters for the parse tree
 │   ├── vpa.h                 # VPA/scoped-lexer data types
 │   ├── vpa_gen.c / .h        # scopes -> MIR: scanners, lookahead, actions
-│   ├── lexer.c / .h          # runtime lexer: scope stack, errors, feeds the parser
+│   ├── lexer.c / .h          # runtime lexer: scope stack, feeds the parser, skips old scopes after an edit
 │   ├── c_keyword.c / .h      # C keywords, forbidden as tag, token and rule names
 │   ├── bitset.c / bitset.h   # bitset for DFA state sets
 │   ├── darray.c / darray.h   # fat-pointer dynamic array
@@ -62,7 +62,9 @@ nest/
 │   ├── test_vpa_gen.c        # each vpa.md rule by hand; random scopes vs a reference lexer; same module as C
 │   ├── vpa_gen_runtime.h     # records what the lexer does, instead of parsing
 │   ├── vpa_grammar.h         # test helper: scopes from strings, compiled with the JIT
-│   ├── test_lexer.c          # text -> lexer -> parser -> tree
+│   ├── test_lexer.c          # text -> lexer -> parser -> tree; random edits vs a full parse
+│   ├── ll_decode.h           # test helper: reads a tree back from its bytes
+│   ├── rand.h                # test helper: random numbers
 │   ├── test_bitset.c         # bitset set operations
 │   ├── test_c_keyword.c      # keywords and near misses
 │   ├── test_codegen.c        # one MIR module, JIT and as compiled C

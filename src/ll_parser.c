@@ -12,8 +12,7 @@ typedef OpenScope* OpenScopes;
 
 struct LlParser {
   const LlCode* code;
-  Tree* tree;
-  LlParseErrors* errors;
+  Tree* tree; // NULL in ll_expected
   OpenScopes scopes;
 
   int32_t* symbols; // darray, the first `symbol_size` are in use
@@ -27,11 +26,10 @@ struct LlParser {
   int32_t end;        // of the last matched term
 };
 
-LlParser* ll_new(const LlCode* code, Tree* tree, LlParseErrors* errors) {
+LlParser* ll_new(const LlCode* code, Tree* tree) {
   LlParser* p = XCALLOC(1, sizeof(LlParser));
   p->code = code;
   p->tree = tree;
-  p->errors = errors;
   p->scopes = darray_new(sizeof(OpenScope), 0);
   p->symbols = darray_new(sizeof(int32_t), 64);
   p->popped = darray_new(sizeof(int32_t), 0);
@@ -69,9 +67,7 @@ void ll_enter(int64_t parser, int64_t choice_bytesize) {
 
 void ll_open(int64_t parser, int64_t choice_bytesize) {
   LlParser* p = (LlParser*)parser;
-  if (p->tree) {
-    tree_open(p->tree, p->next_start, (uint32_t)choice_bytesize);
-  }
+  tree_open(p->tree, p->next_start, (uint32_t)choice_bytesize);
 }
 
 void ll_choose(int64_t parser, int64_t bit_offset, int64_t choice) {
@@ -129,8 +125,7 @@ static int32_t _match(LlParser* p, int32_t term_id, Span span) {
     p->end = span.end;
     return symbol;
   }
-  LlParseError error = {.scope_id = scope->scope_id, .term_id = term_id, .span = span};
-  darray_push(*p->errors, error);
+  tree_error(p->tree, (TreeError){TREE_REJECTED, scope->scope_id, term_id, span});
   _restore(p);
   scope->is_dropping = true;
   scope->has_failed = true;
@@ -164,7 +159,7 @@ void ll_begin(LlParser* p, int32_t scope_id, Span leader) {
 
 void ll_feed(LlParser* p, int32_t token_id, Span span) {
   int32_t symbol = _match(p, token_id, span);
-  if (p->tree && symbol && !(symbol & LL_NOT_STORED)) {
+  if (symbol && !(symbol & LL_NOT_STORED)) {
     tree_token(p->tree, span);
   }
 }
@@ -172,12 +167,15 @@ void ll_feed(LlParser* p, int32_t token_id, Span span) {
 void ll_end(LlParser* p, Span closing) {
   _match(p, 0, closing);
   p->end = closing.end;
-  if (p->tree) {
-    if (_scope(p)->is_dropping) {
-      tree_drop(p->tree);
-    }
-    tree_close(p->tree, p->end, _scope(p)->has_failed);
+  if (_scope(p)->is_dropping) {
+    tree_drop(p->tree);
   }
+  tree_close(p->tree, p->end, _scope(p)->has_failed);
   p->symbol_size = _scope(p)->base;
   p->scopes = darray_grow(p->scopes, darray_size(p->scopes) - 1);
+}
+
+void ll_reuse(LlParser* p, int32_t scope_id, Span leader, TreeChild child) {
+  _match(p, scope_id, leader);
+  p->end = tree_reuse(p->tree, child);
 }

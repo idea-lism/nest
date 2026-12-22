@@ -190,32 +190,40 @@ VpaFuncs vpa_gen(MIR_context_t ctx, VpaGenInput* input);
 `src/lexer.c` drives them, and the parser. All state is in one struct: no recursion, no globals.
 
 ```c
-typedef enum {
-  LEX_SKIPPED,  // nothing matches, or .fail
-  LEX_UNCLOSED, // the scope does not accept the end of input
-} LexErrorKind;
-
-typedef struct {
-  LexErrorKind kind;
-  int32_t scope_id;
-  Span span;
-} LexError;
-typedef LexError* LexErrors;
-
 typedef struct {
   // scan, look, act, eof: as above
   int32_t (*hook)(void* user, int32_t hook_id, Span span); // calls the user's hooks
   int32_t main_scope_id;
 } LexCode;
 
-// `text` is a ustr. Errors are added to `errors`.
-void lex_run(const LexCode* code, const char* text, LlParser* parser, LexErrors* errors, void* user);
+// What hooks work with.
+typedef struct {
+  void* data;
+  int32_t (*save)(void* data); // same number = same state. NULL if hooks keep no state
+  void (*load)(void* data, int32_t state);
+} LexUser;
+
+// An older version, and how its text became the new one.
+typedef struct {
+  uint32_t version;
+  Span replaced;         // in the old text
+  int32_t inserted_size; // codepoints in the new text instead
+} LexEdit;
+
+// Parse a ustr and return the new version. With an edit, scopes it does not affect are taken from the older version.
+uint32_t lex_run(const LexCode* code, const LlCode* parser_code, Tree* tree, const char* text, const LexEdit* edit,
+                 LexUser user);
 ```
+
+- `save` runs at the start and the end of every scope with a parser. An edit loads the state of `main`'s start first, and
+  the end state of each scope it skips.
+- A hook may only depend on the matched text and its state, not on positions or the text around: it does not run for
+  skipped scopes ([tree](tree.md)).
 
 ## Errors
 
 Lexer errors are recoverable: report, skip one codepoint (or the `.fail` match,
-if not empty), stay in the scope. Adjacent errors merge into one. If a scope does
+if not empty), stay in the scope. Adjacent errors in one scope merge into one. If a scope does
 not accept end of input, report, close it, and try the enclosing scope.
 
 An undeclared `%effect` bit is fatal.

@@ -201,7 +201,7 @@ static MIR_item_t _look(Gen* g, MIR_item_t* scanners, MIR_item_t hook_proto, MIR
 typedef struct {
   MIR_item_t proto_1;
   MIR_item_t proto_2;
-  MIR_item_t proto_3;
+  MIR_item_t begin_proto;
   MIR_item_t hook_proto;
   MIR_item_t feed;
   MIR_item_t begin;
@@ -229,9 +229,9 @@ static VpaActionUnits _effects(Gen* g, int32_t hook_id) {
   return NULL;
 }
 
-static void _unit(Gen* g, Callees* c, int32_t unit, int32_t begin_scope_id);
+static void _unit(Gen* g, Callees* c, int32_t unit, int32_t begin_scope_id, bool is_last);
 
-static void _user_hook(Gen* g, Callees* c, int32_t hook_id, int32_t begin_scope_id) {
+static void _user_hook(Gen* g, Callees* c, int32_t hook_id, int32_t begin_scope_id, bool is_last) {
   _emit(g,
         MIR_new_call_insn(g->ctx, 5, _ref(g, c->hook_proto), _ref(g, c->hook), g->value, g->lexer, _int(g, hook_id)));
   VpaActionUnits effects = _effects(g, hook_id);
@@ -248,27 +248,32 @@ static void _user_hook(Gen* g, Callees* c, int32_t hook_id, int32_t begin_scope_
     MIR_label_t next = MIR_new_label(g->ctx);
     _emit(g, MIR_new_insn(g->ctx, MIR_AND, g->bit, g->value, _int(g, INT64_C(1) << i)));
     _emit(g, MIR_new_insn(g->ctx, MIR_BF, _label(g, next), g->bit));
-    _unit(g, c, effects[i], begin_scope_id);
+    _unit(g, c, effects[i], begin_scope_id, is_last && i + 1 == effect_size);
     _emit(g, next);
   }
 }
 
-static void _unit(Gen* g, Callees* c, int32_t unit, int32_t begin_scope_id) {
+// `is_last`: nothing of the action runs after it.
+static void _unit(Gen* g, Callees* c, int32_t unit, int32_t begin_scope_id, bool is_last) {
   MIR_context_t ctx = g->ctx;
   if (unit > 0) {
     if (!_is_ignored(g, unit)) {
       _call(g, c->proto_2, c->feed, unit);
     }
   } else if (unit == -HOOK_ID_BEGIN) {
-    _emit(g, MIR_new_call_insn(ctx, 5, _ref(g, c->proto_3), _ref(g, c->begin), g->lexer, _int(g, begin_scope_id),
-                               _int(g, _scope(g, begin_scope_id)->has_parser)));
+    MIR_label_t is_new = MIR_new_label(ctx);
+    _emit(g, MIR_new_call_insn(ctx, 6, _ref(g, c->begin_proto), _ref(g, c->begin), g->bit, g->lexer,
+                               _int(g, begin_scope_id), _int(g, _scope(g, begin_scope_id)->has_parser)));
+    _emit(g, MIR_new_insn(ctx, MIR_BF, _label(g, is_new), g->bit));
+    _emit(g, MIR_new_ret_insn(ctx, 0)); // the rest of the action is in the old piece
+    _emit(g, is_new);
   } else if (unit == -HOOK_ID_END) {
-    _emit(g, MIR_new_call_insn(ctx, 3, _ref(g, c->proto_1), _ref(g, c->end), g->lexer));
+    _call(g, c->proto_2, c->end, is_last);
   } else if (unit == -HOOK_ID_FAIL) {
     _emit(g, MIR_new_call_insn(ctx, 3, _ref(g, c->proto_1), _ref(g, c->fail), g->lexer));
     _emit(g, MIR_new_ret_insn(ctx, 0));
   } else {
-    _user_hook(g, c, -unit, begin_scope_id);
+    _user_hook(g, c, -unit, begin_scope_id, is_last);
   }
 }
 
@@ -279,7 +284,7 @@ static MIR_item_t _act(Gen* g, Callees* c) {
     Action* action = &g->actions[i];
     _emit(g, ranges[i].target);
     for (size_t j = 0; j < darray_size(action->action_units); j++) {
-      _unit(g, c, action->action_units[j], action->begin_scope_id);
+      _unit(g, c, action->action_units[j], action->begin_scope_id, j + 1 == darray_size(action->action_units));
     }
     _emit(g, MIR_new_ret_insn(g->ctx, 0));
   }
@@ -294,7 +299,7 @@ VpaFuncs vpa_gen(MIR_context_t ctx, VpaGenInput* input) {
   Callees c = {
       .proto_1 = _proto(ctx, "p_lex_1", 0, 1),
       .proto_2 = _proto(ctx, "p_lex_2", 0, 2),
-      .proto_3 = _proto(ctx, "p_lex_3", 0, 3),
+      .begin_proto = _proto(ctx, "p_lex_begin", 1, 3),
       .hook_proto = _proto(ctx, "p_lex_hook", 1, 2),
       .feed = MIR_new_import(ctx, "lex_feed"),
       .begin = MIR_new_import(ctx, "lex_begin"),

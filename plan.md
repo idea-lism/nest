@@ -85,7 +85,7 @@ Accept: spec set complete; a reader can implement the backend from specs alone; 
 ### Stage 3 — Re-implement
 
 #### P3 — Lexer codegen `[~]`
-Done: `aut_gen.c` (one DFA → MIR scanner), `vpa_gen.c` (scopes, actions), `lexer.c` (runtime). Next: `nest l`; `calc_edit` ([tree](specs/tree.md)).
+Done: `aut_gen.c` (one DFA → MIR scanner), `vpa_gen.c` (scopes, actions), `lexer.c` (runtime). Edits reuse old scopes ([tree](specs/tree.md)). Next: `parse.c`, `post_process.c`, then `nest l` and `nest c`.
 
 `vpa_gen`: scoped regex → NFA → DFA → minimize → MIR, run with MIR's JIT. Implement `nest l`.
 

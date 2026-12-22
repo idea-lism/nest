@@ -97,73 +97,11 @@ static void test_effects(void) {
   _expect_with(src, "(aa", &(int32_t){3}, "M[0,0]( S[0,1]( .w[1,2] c[1,2] )[1,2] d[1,2] a[2,3] )[3,3] ");
   _expect_with(src, "(a)", &(int32_t){4}, "M[0,0]( S[0,1]( .w[1,2] )[2,3] )[3,3] skipped S[1,2] ");
   _expect_with(src, "(b)", &(int32_t){99}, "M[0,0]( S[0,1]( .v[1,2] b[1,2] )[2,3] )[3,3] "); // no %effect: ignored
+  _expect_with("%.w=.begin|c|d\nM! - ; >S ; EOF .end\nS! ( .w ; ) .end", "()", &(int32_t){5},
+               "M[0,0]( .w[0,1] S[0,1]( d[0,1] )[1,2] )[2,2] ");
 }
 
 // --- Random grammars against a reference lexer ---
-
-static uint32_t _rand(uint32_t* seed, uint32_t n) {
-  *seed ^= *seed << 13;
-  *seed ^= *seed >> 17;
-  *seed ^= *seed << 5;
-  return *seed % n;
-}
-
-static char* _random_item(uint32_t* seed, char* p) {
-  const char* items[] = {"a", "b", "c", "E", "C", "[a-b]", "[b-c]", "[c-C]"};
-  return p + sprintf(p, "%s", items[_rand(seed, 8)]);
-}
-
-static char* _random_pattern(uint32_t* seed, char* p) {
-  p = _random_item(seed, p); // so it can't be empty
-  for (uint32_t size = _rand(seed, 3); size; size--) {
-    p = _random_item(seed, p);
-    p += sprintf(p, "%s", (const char*[]){"", "?", "*", "+"}[_rand(seed, 4)]);
-  }
-  return p;
-}
-
-static char* _random_lookahead(uint32_t* seed, char* p) {
-  uint32_t kind = _rand(seed, 8);
-  if (kind < 2) {
-    *p++ = ' ';
-    *p++ = "&!"[kind];
-    return _random_pattern(seed, p);
-  }
-  return p + sprintf(p, "%s", kind == 2 ? " &.v" : kind == 3 ? " !.v" : "");
-}
-
-static void _random_scopes(uint32_t* seed, char* p) {
-  const char* units[] = {"", " a", " b c", " x d", " .v", " .w a", " .fail", " a .fail b"};
-  p += sprintf(p, "%%ignore x\n%%.w=e|.fail\n%%.u=f|.end\n");
-  for (int32_t i = 0; i < 3; i++) {
-    if (i == 0) {
-      p += sprintf(p, "M! - ");
-    } else {
-      p += sprintf(p, "%c%c ", "MST"[i], " !"[_rand(seed, 2)]);
-      p = _random_pattern(seed, p);
-      p += sprintf(p, "%s .begin%s ", _rand(seed, 3) ? "" : " .v", _rand(seed, 3) ? "" : " s");
-      p += sprintf(p, "; ");
-      p = _random_pattern(seed, p);
-      p = _random_lookahead(seed, p);
-      p += sprintf(p, "%s ", (const char*[]){" .end", " .end e", " a .end", " .u"}[_rand(seed, 4)]);
-    }
-    for (uint32_t size = 1 + _rand(seed, 4); size; size--) {
-      p += sprintf(p, "; ");
-      p = _random_pattern(seed, p);
-      p = _random_lookahead(seed, p);
-      p += sprintf(p, "%s ", units[_rand(seed, 8)]);
-    }
-    p += sprintf(p, "%s", (const char*[]){"", "; >S ", "; >T ", "; >S ; >T "}[_rand(seed, 4)]);
-    if (_rand(seed, 3) == 0) {
-      p += sprintf(p, "; \"\"");
-      p = _random_lookahead(seed, p);
-      p += sprintf(p, "%s ", i && _rand(seed, 2) ? " .end" : " .fail");
-    }
-    p += sprintf(p, "%s", (const char*[]){"", "; EOF .end ", "; EOF e "}[_rand(seed, 3)]);
-    *p++ = '\n';
-  }
-  *p = 0;
-}
 
 typedef struct {
   Grammar* g;
@@ -177,10 +115,14 @@ typedef struct {
   struct {
     char kind;
     int32_t scope_id;
+    int32_t piece; // which begin of a scope with a parser
     int32_t start;
     int32_t end;
   } errors[MAX_INPUT_SIZE * 2];
   int32_t error_size;
+  int32_t pieces[MAX_INPUT_SIZE + 2]; // open ones
+  int32_t piece_size;
+  int32_t piece_count;
 } Reference;
 
 static Scope* _find_scope(Grammar* g, int32_t scope_id) {
@@ -224,6 +166,7 @@ static bool _reference_holds(Reference* r, Line* line) {
 
 static void _reference_end(Reference* r) {
   if (r->scopes[--r->depth]->has_parser) {
+    r->piece_size--;
     ll_end(NULL, (Span){r->start, r->end});
   }
 }
@@ -239,6 +182,7 @@ static void _reference_unit(Reference* r, int32_t unit, Scope* callee) {
   } else if (unit == -HOOK_ID_BEGIN) {
     r->scopes[r->depth++] = callee;
     if (callee->has_parser) {
+      r->pieces[r->piece_size++] = ++r->piece_count;
       ll_begin(NULL, callee->id, (Span){r->start, r->end});
     }
   } else if (unit == -HOOK_ID_END) {
@@ -298,12 +242,15 @@ static void _reference_step(Reference* r) {
       r->end++;
     }
     int32_t last = r->error_size - 1;
-    if (!is_eof && last >= 0 && r->errors[last].kind == 's' && r->errors[last].end == r->start) {
+    int32_t piece = r->pieces[r->piece_size - 1];
+    if (!is_eof && last >= 0 && r->errors[last].kind == 's' && r->errors[last].end == r->start &&
+        r->errors[last].piece == piece && r->errors[last].scope_id == scope->id) {
       r->errors[last].end = r->end;
       return;
     }
     r->errors[r->error_size].kind = is_eof ? 'u' : 's';
     r->errors[r->error_size].scope_id = scope->id;
+    r->errors[r->error_size].piece = piece;
     r->errors[r->error_size].start = r->start;
     r->errors[r->error_size++].end = r->end;
   }
@@ -318,6 +265,7 @@ static void _reference_run(Grammar* g, const int32_t* input, int32_t size) {
   trace_size = 0;
   trace[0] = 0;
   r.scopes[r.depth++] = &g->scopes[0];
+  r.piece_size = 1;
   ll_begin(NULL, g->scopes[0].id, (Span){0, 0});
   while (r.depth) {
     _reference_step(&r);
@@ -429,6 +377,7 @@ static void test_write_c(void) {
                       "-I.",
                       BUILD_DIR "/generated_vpa.c",
                       "src/lexer.c",
+                      "src/tree.c",
                       "src/darray.c",
                       "src/xmalloc.c",
                       "src/ustr.c",

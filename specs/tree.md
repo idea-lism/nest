@@ -32,18 +32,46 @@ Node layouts are compiled into the parser and the getters, so the buffer holds n
 
 ## Edit
 
-Not implemented yet. `calc_edit` parses the new text from `main`, and skips every child scope whose old piece still
-holds: it adds a reference to that piece and goes on behind it. So it lexes only the scopes around the edit, without
-their untouched child scopes.
+After an edit, the lexer ([vpa](vpa.md)) parses the new text from `main`, and skips every child scope whose old piece
+still holds: it adds a reference to that piece and goes on behind it. So it lexes only the scopes around the edit,
+without their untouched child scopes.
 
 An old piece still holds if
 
-- the same scope starts there, positions moved by the edit;
+- the same scope started there, positions moved by the edit, with a leader of the same length;
 - its text is outside of the edit, including what the lexer read past its end;
-- the hook state at its start is the same.
+- the hook state at its start is the same;
+- nothing of its last action runs behind `.end`.
 
-The pieces will also need: scope id, how far the lexer read past the end, hook states at both ends, a list of child
-scopes with their positions, and the errors.
+What this needs is in a record in front of each piece: scope id, leader length, byte length, how far the lexer read past
+the end, hook states at both ends, the errors of the scope, child scopes with their positions. The size of the record
+comes last and is read backwards.
+
+An edit adds the pieces of the scopes around it, and those hold a reference per child scope. A scope with very many
+direct child scopes is therefore expensive to edit in.
+
+## Errors
+
+They belong to a version, and are stored in the pieces:
+
+```c
+typedef enum {
+  TREE_REJECTED, // the parser rejects a term
+  TREE_SKIPPED,  // the lexer finds no match, or .fail
+  TREE_UNCLOSED, // the scope does not accept the end of input
+} TreeErrorKind;
+
+typedef struct {
+  TreeErrorKind kind;
+  int32_t scope_id;
+  int32_t term_id; // TREE_REJECTED: 0 = the scope ended too early
+  Span span;
+} TreeError;
+typedef TreeError* TreeErrors;
+
+// All errors of a version in source order. Caller frees the darray.
+TreeErrors tree_errors(const Tree* t, uint32_t version);
+```
 
 ## Access
 
@@ -103,3 +131,4 @@ void tree_gen(LlRules rules, Symtab* tokens, Symtab* tags, Bitset* literals, con
 - Random grammars and inputs: walking the tree gives back every token and tag, with the right spans.
 - Random parse errors: the scope is failed, the rest of the tree is complete.
 - Many versions in one tree: each one reads the same as before.
+- Random edits, from older versions too: the same tree and errors as a full parse of the new text.

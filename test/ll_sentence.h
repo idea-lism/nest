@@ -306,11 +306,17 @@ static void _derive_units(Derivation* d, LlUnits units) {
 
 typedef struct {
   Tree* tree;
-  LlParseErrors errors;
+  TreeErrors errors; // after _finish
   LlParser* parser;
 } Run;
 
-static Run _start(void) { return (Run){.tree = tree_new(), .errors = darray_new(sizeof(LlParseError), 0)}; }
+static Run _start(const LlCode* code) {
+  Run r = {.tree = tree_new()};
+  r.parser = ll_new(code, r.tree);
+  return r;
+}
+
+static void _finish(Run* r) { r->errors = tree_errors(r->tree, r->tree->root); }
 
 static void _stop(Run* r) {
   ll_del(r->parser);

@@ -3,6 +3,7 @@
 
 #include "../src/darray.h"
 #include "../src/ll.h"
+#include "rand.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -101,13 +102,6 @@ static void _del_rules(LlRules rules) {
 }
 
 // --- Random grammars ---
-
-static uint32_t _rand(uint32_t* seed, uint32_t n) {
-  *seed ^= *seed << 13;
-  *seed ^= *seed >> 17;
-  *seed ^= *seed << 5;
-  return *seed % n;
-}
 
 static char* _random_symbol(uint32_t* seed, char* p) {
   *p++ = "aabbccddeeABS"[_rand(seed, 13)];

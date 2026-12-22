@@ -1,185 +1,8 @@
 #include "../src/codegen.h"
 #include "../src/ll_parser.c" // checks the stack size
-#include "ll_sentence.h"
-
-// --- Actual trees: decode the bytes with the rules ---
-
-typedef struct {
-  LlRules rules;
-  const uint8_t* bytes;
-  uint32_t at;
-  uint32_t decoded; // bytes in all pieces
-  int32_t end;      // of the previous sibling, or the parent's start
-  Text text;
-} Decoder;
-
-static uint32_t _decode_varint(Decoder* d) {
-  uint32_t value = 0;
-  for (int32_t shift = 0;; shift += 7) {
-    uint8_t byte = d->bytes[d->at++];
-    value |= (uint32_t)(byte & 127) << shift;
-    if (byte < 128) {
-      return value;
-    }
-  }
-}
-
-static void _decode_units(Decoder* d, LlUnits units, const uint8_t* choices, uint32_t* bit);
-
-static uint32_t _decode_choice(const uint8_t* choices, uint32_t* bit, uint32_t bitsize) {
-  uint32_t value = 0;
-  for (uint32_t i = 0; i < bitsize; i++, ++*bit) {
-    value |= (uint32_t)(choices[*bit / 8] >> *bit % 8 & 1) << i;
-  }
-  return value;
-}
-
-static uint32_t _choice_bitsize(size_t branch_size) {
-  return branch_size == 1 ? 0 : branch_size == 2 ? 1 : 2; // at most 4 branches in this test
-}
-
-static uint32_t _rule_choice_bitsize(LlUnits units) {
-  uint32_t bitsize = 0;
-  for (size_t i = 0; i < darray_size(units); i++) {
-    bitsize += units[i].multiplier == LL_MAYBE || units[i].multiplier == LL_STAR;
-    if (units[i].branches) {
-      bitsize += _choice_bitsize(darray_size(units[i].branches));
-      for (size_t j = 0; j < darray_size(units[i].branches); j++) {
-        bitsize += _rule_choice_bitsize(units[i].branches[j].units);
-      }
-    }
-  }
-  return bitsize;
-}
-
-typedef struct {
-  uint32_t limit; // where the children end
-  uint32_t next;  // where the next sibling starts
-  int32_t end;
-} NodeEnd;
-
-static NodeEnd _decode_node(Decoder* d, const char* name) {
-  int32_t start = (int32_t)((uint32_t)d->end + _decode_varint(d));
-  uint32_t size;
-  memcpy(&size, d->bytes + d->at, 4);
-  d->at += 4;
-  NodeEnd node = {.next = d->at + size, .limit = d->at + size};
-  uint32_t length = 0;
-  for (int32_t shift = 0;; shift += 7) {
-    uint8_t byte = d->bytes[--node.limit];
-    length |= (uint32_t)(byte & 127) << shift;
-    if (byte < 128) {
-      break;
-    }
-  }
-  node.end = start + (int32_t)length;
-  d->end = start;
-  _print(&d->text, "%s[%d,%d]", name, start, node.end);
-  return node;
-}
-
-static void _leave_node(Decoder* d, NodeEnd node) {
-  assert(d->at == node.limit);
-  d->at = node.next;
-  d->end = node.end;
-}
-
-static void _decode_content(Decoder* d, LlRule* rule) {
-  const uint8_t* choices = d->bytes + d->at;
-  uint32_t bit = 0;
-  d->at += (_rule_choice_bitsize(rule->units) + 7) / 8;
-  _decode_units(d, rule->units, choices, &bit);
-}
-
-static void _decode_rule(Decoder* d, LlRule* rule) {
-  NodeEnd node = _decode_node(d, rule->name);
-  _print(&d->text, "(");
-  _decode_content(d, rule);
-  _print(&d->text, ") ");
-  _leave_node(d, node);
-}
-
-static void _decode_scope(Decoder* d, LlRule* rule) {
-  int32_t start = (int32_t)((uint32_t)d->end + _decode_varint(d));
-  uint32_t piece_at;
-  memcpy(&piece_at, d->bytes + d->at, 4);
-  uint32_t next = d->at + 4;
-  d->at = piece_at;
-  uint32_t header = _decode_varint(d);
-  int32_t end = start + (int32_t)(header / 2);
-  d->end = start;
-  _print(&d->text, "%s[%d,%d](", rule->name, start, end);
-  if (header % 2 == 0) {
-    _decode_content(d, rule);
-  }
-  d->decoded += d->at - piece_at;
-  _print(&d->text, header % 2 ? ") ! " : ") ");
-  d->at = next;
-  d->end = end;
-}
-
-static void _decode_symbol(Decoder* d, LlSymbol symbol, bool is_repeated) {
-  LlRule* scope = symbol > 0 ? _scope_rule(d->rules, symbol) : NULL;
-  if (symbol < 0) {
-    _decode_rule(d, &d->rules[-symbol - 1]);
-  } else if (scope) {
-    _decode_scope(d, scope);
-  } else if (IS_LITERAL(symbol) && !is_repeated) {
-    _print(&d->text, "'%c ", 'a' + symbol - 1);
-  } else {
-    int32_t start = (int32_t)((uint32_t)d->end + _decode_varint(d));
-    d->end = start + (int32_t)_decode_varint(d);
-    _print(&d->text, "%c[%d,%d] ", 'a' + symbol - 1, start, d->end);
-  }
-}
-
-static void _decode_units(Decoder* d, LlUnits units, const uint8_t* choices, uint32_t* bit) {
-  for (size_t i = 0; i < darray_size(units); i++) {
-    LlUnit* unit = &units[i];
-    if (unit->branches) {
-      size_t branch_size = darray_size(unit->branches);
-      uint32_t branch = _decode_choice(choices, bit, _choice_bitsize(branch_size));
-      _print(&d->text, "#%d ", branch);
-      for (size_t j = 0; j < branch_size; j++) {
-        if (j == branch) {
-          _decode_units(d, unit->branches[j].units, choices, bit);
-        } else {
-          *bit += _rule_choice_bitsize(unit->branches[j].units);
-        }
-      }
-      continue;
-    }
-    if (unit->multiplier == LL_MAYBE || unit->multiplier == LL_STAR) {
-      uint32_t present = _decode_choice(choices, bit, 1);
-      _print(&d->text, "?%d ", present);
-      if (!present) {
-        continue;
-      }
-    }
-    if (unit->multiplier == LL_ONCE || unit->multiplier == LL_MAYBE) {
-      _decode_symbol(d, unit->symbol, false);
-      continue;
-    }
-    NodeEnd node = _decode_node(d, "");
-    _print(&d->text, "{");
-    for (bool is_first = true; d->at < node.limit; is_first = false) {
-      if (!is_first && unit->separator) {
-        _decode_symbol(d, unit->separator, false);
-      }
-      _decode_symbol(d, unit->symbol, true);
-    }
-    _print(&d->text, "} ");
-    _leave_node(d, node);
-  }
-}
+#include "ll_decode.h"
 
 // --- Tests ---
-
-static void _decode_version(Decoder* d, LlRules rules, Tree* tree, uint32_t version) {
-  *d = (Decoder){.rules = rules, .bytes = tree->bytes.data, .at = version};
-  _decode_scope(d, &rules[0]);
-  d->decoded += d->at - version;
-}
 
 static void _check_text(const char* src, Derivation* d, Decoder* decoder) {
   if (strcmp(decoder->text.text, d->text.text) != 0) {
@@ -190,11 +13,11 @@ static void _check_text(const char* src, Derivation* d, Decoder* decoder) {
 
 static void _check_derivation(Compiled* c, Derivation* d, const char* src) {
   static Decoder decoder;
-  Run r = _start();
-  r.parser = ll_new(&c->code, r.tree, &r.errors);
+  Run r = _start(&c->code);
   for (int32_t i = 0; i < d->event_size; i++) {
     _send(r.parser, d->events[i], d->spans[i]);
   }
+  _finish(&r);
   assert(darray_size(r.errors) == (size_t)d->failed_size);
   for (int32_t i = 0; i < d->failed_size; i++) {
     assert(r.errors[i].term_id == WRONG_TERM);
@@ -246,8 +69,7 @@ static void test_trees(void) {
 
 // Feeds "aB..b": lower case = token, upper case = begin a scope, '.' = end one. Main is opened and closed around it.
 static Run _run(Compiled* c, const char* input) {
-  Run r = _start();
-  r.parser = ll_new(&c->code, r.tree, &r.errors);
+  Run r = _start(&c->code);
   ll_begin(r.parser, c->rules[0].scope_id, (Span){0, 0});
   int32_t at = 0;
   for (; input[at]; at++) {
@@ -261,6 +83,7 @@ static Run _run(Compiled* c, const char* input) {
     }
   }
   ll_end(r.parser, (Span){at, at});
+  _finish(&r);
   return r;
 }
 
@@ -271,7 +94,7 @@ static void _expect_errors(const char* src, const char* input, const char* expec
   Run r = _run(&c, input);
   char actual[256] = "";
   for (size_t i = 0; i < darray_size(r.errors); i++) {
-    LlParseError e = r.errors[i];
+    TreeError e = r.errors[i];
     char term = e.term_id == 0 ? '.' : (char)(e.term_id > 26 ? 'A' + e.term_id - 27 : 'a' + e.term_id - 1);
     sprintf(actual + strlen(actual), "%c%c@%d ", 'A' + e.scope_id - 27, term, e.span.start);
   }
@@ -304,14 +127,14 @@ static void test_versions(void) {
   const char* src = "M!=A+<b>;A=a?c*[S|f+<e>|g?h];S!=[aS|M|d?]i";
   Compiled c;
   assert(_compile(src, &c));
-  Run r = _start();
+  Run r = _start(&c.code);
   uint32_t seed = 21;
   for (int32_t i = 0; i < VERSION_SIZE; i++) {
     Derivation* d = &derivations[i];
     d->with_errors = i % 2;
     while (!_derive_main(d, c.rules, &seed)) {
     }
-    LlParser* p = ll_new(&c.code, r.tree, &r.errors);
+    LlParser* p = ll_new(&c.code, r.tree);
     for (int32_t j = 0; j < d->event_size; j++) {
       _send(p, d->events[j], d->spans[j]);
     }
@@ -321,6 +144,9 @@ static void test_versions(void) {
   for (int32_t i = 0; i < VERSION_SIZE; i++) {
     _decode_version(&decoder, c.rules, r.tree, versions[i]);
     _check_text(src, &derivations[i], &decoder);
+    TreeErrors errors = tree_errors(r.tree, versions[i]);
+    assert(darray_size(errors) == (size_t)derivations[i].failed_size);
+    darray_del(errors);
   }
   _stop(&r);
   _del_compiled(&c);
@@ -331,35 +157,16 @@ static void test_failed_piece_size(void) {
   Compiled c;
   assert(_compile("M!=ab", &c));
   Run r = _run(&c, "aab");
-  assert(r.tree->bytes.size == 6 && r.tree->bytes.data[0] == (3 << 1 | 1));
+  uint32_t piece_at = tree_main(r.tree, r.tree->root).piece_at;
+  assert(r.tree->root == piece_at + 1 && r.tree->bytes.data[piece_at] == (3 << 1 | 1));
   _stop(&r);
-  _del_compiled(&c);
-}
-
-// Only the errors are wanted.
-static void test_no_tree(void) {
-  Compiled c;
-  assert(_compile("M!=A+;A=aS?;S!=b*", &c));
-  LlParseErrors errors = darray_new(sizeof(LlParseError), 0);
-  LlParser* p = ll_new(&c.code, NULL, &errors);
-  ll_begin(p, 27 + 'M' - 'A', (Span){0, 0});
-  ll_feed(p, 1, (Span){0, 1});
-  ll_begin(p, 27 + 'S' - 'A', (Span){1, 2});
-  ll_feed(p, 1, (Span){2, 3});
-  ll_end(p, (Span){3, 4});
-  ll_feed(p, 1, (Span){4, 5});
-  ll_end(p, (Span){5, 5});
-  assert(darray_size(errors) == 1 && errors[0].span.start == 2);
-  ll_del(p);
-  darray_del(errors);
   _del_compiled(&c);
 }
 
 static void test_stack_size(void) {
   Compiled c;
   assert(_compile("M!=A+<b>;A=aS*;S!=c", &c));
-  Run r = _start();
-  r.parser = ll_new(&c.code, r.tree, &r.errors);
+  Run r = _start(&c.code);
   ll_begin(r.parser, 27 + 'M' - 'A', (Span){0, 0});
   size_t symbol_size = 0;
   for (int32_t i = 0; i < 100000; i++) {
@@ -375,6 +182,7 @@ static void test_stack_size(void) {
   }
   ll_feed(r.parser, 1, (Span){100000, 100001});
   ll_end(r.parser, (Span){100001, 100001});
+  _finish(&r);
   assert(darray_size(r.errors) == 0);
   _stop(&r);
   _del_compiled(&c);
@@ -388,15 +196,6 @@ static bool _is_expected(LlParser* p, int32_t term_id) {
   }
   darray_del(expected);
   return found;
-}
-
-static bool _main_failed(LlParseErrors errors, int32_t main_scope_id) {
-  for (size_t i = 0; i < darray_size(errors); i++) {
-    if (errors[i].scope_id == main_scope_id) {
-      return true;
-    }
-  }
-  return false;
 }
 
 // All short inputs of main: accepted when PEG matches them, and ll_expected knows which terms get rejected.
@@ -420,8 +219,7 @@ static void test_accepts_and_expected(void) {
       if ((!input[0] && input[1]) || (!input[1] && input[2])) {
         continue; // something after the end
       }
-      Run r = _start();
-      r.parser = ll_new(&c.code, r.tree, &r.errors);
+      Run r = _start(&c.code);
       ll_begin(r.parser, main_scope_id, (Span){0, 0});
       bool failed = false;
       int32_t input_size = 0;
@@ -434,7 +232,7 @@ static void test_accepts_and_expected(void) {
         } else {
           ll_feed(r.parser, term_id, (Span){0, 0});
         }
-        failed = _main_failed(r.errors, main_scope_id);
+        failed = r.parser->scopes[0].has_failed;
         assert(failed != is_expected);
         assert(!failed || !_is_expected(r.parser, term_id)); // same answer after the error
       }
@@ -442,7 +240,12 @@ static void test_accepts_and_expected(void) {
         bool can_end = _is_expected(r.parser, 0);
         assert(can_end == (_peg_units(c.rules, c.rules[0].units, input, 0) == input_size));
         ll_end(r.parser, (Span){0, 0});
-        assert(can_end != _main_failed(r.errors, main_scope_id));
+        _finish(&r);
+        bool has_main_error = false;
+        for (size_t i = 0; i < darray_size(r.errors); i++) {
+          has_main_error |= r.errors[i].scope_id == main_scope_id;
+        }
+        assert(can_end != has_main_error);
         matched += can_end;
       }
       _stop(&r);
@@ -456,8 +259,7 @@ static void test_accepts_and_expected(void) {
 static void _expect_expected(const char* src, const char* input, const char* expected) {
   Compiled c;
   assert(_compile(src, &c));
-  Run r = _start();
-  r.parser = ll_new(&c.code, r.tree, &r.errors);
+  Run r = _start(&c.code);
   ll_begin(r.parser, 27 + 'M' - 'A', (Span){0, 0});
   for (const char* p = input; *p; p++) {
     ll_feed(r.parser, *p - 'a' + 1, (Span){0, 0});
@@ -485,8 +287,7 @@ static const char* GENERATED_MAIN = //
     "int main(void) {\n"
     "  LlCode code = {ll_expand, 53};\n"
     "  Tree* tree = tree_new();\n"
-    "  LlParseErrors errors = darray_new(sizeof(LlParseError), 0);\n"
-    "  LlParser* p = ll_new(&code, tree, &errors);\n"
+    "  LlParser* p = ll_new(&code, tree);\n"
     "  for (int i = 0; i < (int)(sizeof(events) / sizeof(events[0])); i++) {\n"
     "    Span span = {events[i][2], events[i][3]};\n"
     "    if (events[i][0] == 0) ll_feed(p, events[i][1], span);\n"
@@ -504,8 +305,7 @@ static void test_write_c(void) {
   uint32_t seed = 3;
   while (!_derive_main(&d, c.rules, &seed) || d.event_size < 100) {
   }
-  Run r = _start();
-  r.parser = ll_new(&c.code, r.tree, &r.errors);
+  Run r = _start(&c.code);
 
   FILE* out = fopen(BUILD_DIR "/generated_ll.c", "w");
   assert(out);
@@ -556,7 +356,6 @@ int main(void) {
   RUN(test_errors);
   RUN(test_versions);
   RUN(test_failed_piece_size);
-  RUN(test_no_tree);
   RUN(test_stack_size);
   RUN(test_accepts_and_expected);
   RUN(test_expected);

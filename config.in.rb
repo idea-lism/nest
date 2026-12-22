@@ -49,7 +49,7 @@ exe "test_aut_gen",
   deps: %w[ustr mir]
 
 exe "test_vpa_gen",
-  srcs: %w[test/test_vpa_gen.c src/vpa_gen.c src/lexer.c src/aut_gen.c src/aut.c src/re.c src/re_ir.c src/symtab.c src/codegen.c src/bitset.c src/darray.c src/xmalloc.c],
+  srcs: %w[test/test_vpa_gen.c src/vpa_gen.c src/lexer.c src/tree.c src/aut_gen.c src/aut.c src/re.c src/re_ir.c src/symtab.c src/codegen.c src/bitset.c src/darray.c src/xmalloc.c],
   deps: %w[ustr mir]
 
 exe "test_lexer",

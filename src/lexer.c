@@ -8,22 +8,38 @@
 typedef struct {
   int32_t scope_id;
   bool has_parser;
+  int32_t body_at;  // byte behind the leader
+  int32_t read_end; // the furthest the lexer has read in it
 } LexScope;
 typedef LexScope* LexScopes;
 
 typedef struct {
   const LexCode* code;
   LlParser* parser;
-  LexErrors* errors;
-  void* user;
+  Tree* tree;
+  const LexEdit* edit;
+  LexUser user;
   LexScopes scopes;
-  int32_t start; // of the match
-  UstrIter end;  // of the match
-  UstrIter next; // what the scanner reads
+  TreeChildren* olds; // darray, per open piece: child scopes of the old one, from the current position on
+  int32_t start;      // of the match
+  UstrIter end;       // of the match
+  UstrIter next;      // what the scanner reads
   bool has_failed;
 } Lexer;
 
 static Span _match(Lexer* l) { return (Span){l->start, l->end.cp_index}; }
+
+static LexScope* _scope(Lexer* l) { return &l->scopes[darray_size(l->scopes) - 1]; }
+
+static bool _is_eof(UstrIter it) { return it.byte_index == it.bytesize; }
+
+static void _read_to(Lexer* l, int32_t end) {
+  LexScope* scope = _scope(l);
+  scope->read_end = end > scope->read_end ? end : scope->read_end;
+}
+
+// At the end of input, seeing the end counts as reading one more.
+static void _note_read(Lexer* l) { _read_to(l, l->next.cp_index + _is_eof(l->next)); }
 
 int64_t lex_next(int64_t lexer) { return ustr_iter_next(&((Lexer*)lexer)->next); }
 
@@ -34,6 +50,7 @@ void lex_accept(int64_t lexer) {
 
 int64_t lex_holds(int64_t lexer, int64_t action_id) {
   Lexer* l = (Lexer*)lexer;
+  _note_read(l); // of the match, or of the lookahead before this one
   UstrIter end = l->end;
   l->next = end;
   int64_t holds = l->code->look(lexer, action_id);
@@ -46,29 +63,107 @@ void lex_feed(int64_t lexer, int64_t token_id) {
   ll_feed(l->parser, (int32_t)token_id, _match(l));
 }
 
-void lex_begin(int64_t lexer, int64_t scope_id, int64_t has_parser) {
-  Lexer* l = (Lexer*)lexer;
-  LexScope scope = {.scope_id = (int32_t)scope_id, .has_parser = has_parser};
-  darray_push(l->scopes, scope);
-  if (has_parser) {
-    ll_begin(l->parser, scope.scope_id, _match(l));
+static int32_t _save(Lexer* l) { return l->user.save ? l->user.save(l->user.data) : 0; }
+
+static void _load(Lexer* l, int32_t state) {
+  if (l->user.load) {
+    l->user.load(l->user.data, state);
   }
 }
 
-void lex_end(int64_t lexer) {
-  Lexer* l = (Lexer*)lexer;
-  size_t last = darray_size(l->scopes) - 1;
-  if (l->scopes[last].has_parser) {
-    ll_end(l->parser, _match(l));
+// The old scope that started here, if any.
+static TreeChildren* _find_old(Lexer* l) {
+  int32_t start = l->start;
+  Span replaced = l->edit->replaced;
+  if (start >= replaced.start + l->edit->inserted_size) {
+    start += replaced.end - replaced.start - l->edit->inserted_size;
+  } else if (start >= replaced.start) {
+    return NULL;
   }
-  l->scopes = darray_grow(l->scopes, last);
+  TreeChildren* olds = &l->olds[darray_size(l->olds) - 1];
+  while (olds->has_child && olds->child.start < start) {
+    tree_next_child(l->tree, olds);
+  }
+  return olds->has_child && olds->child.start == start ? olds : NULL;
+}
+
+// Its text is outside of the edit, and everything it depends on is the same.
+static bool _still_holds(Lexer* l, const TreePiece* piece, int32_t old_start, int32_t scope_id, int32_t state) {
+  const TreeScope* scope = &piece->scope;
+  Span replaced = l->edit->replaced;
+  bool is_outside = old_start + piece->size + scope->over <= replaced.start || old_start >= replaced.end;
+  return is_outside && scope->is_reusable && scope->scope_id == scope_id &&
+         scope->leader_size == l->end.cp_index - l->start && scope->start_state == state;
+}
+
+static void _reuse(Lexer* l, const TreePiece* piece, uint32_t piece_at) {
+  ll_reuse(l->parser, piece->scope.scope_id, _match(l), (TreeChild){l->start, piece_at});
+  l->end.cp_index = l->start + piece->size;
+  l->end.byte_index += piece->scope.body_bytesize;
+  _read_to(l, l->end.cp_index + piece->scope.over);
+  _load(l, piece->scope.end_state);
+}
+
+static void _open(Lexer* l, int32_t scope_id, bool has_parser) {
+  LexScope scope = {.scope_id = scope_id, .has_parser = has_parser, .body_at = l->end.byte_index};
+  darray_push(l->scopes, scope);
+}
+
+static void _open_piece(Lexer* l, int32_t scope_id, int32_t state, TreeChildren olds) {
+  _open(l, scope_id, true);
+  ll_begin(l->parser, scope_id, _match(l));
+  *tree_scope(l->tree) = (TreeScope){
+      .scope_id = scope_id,
+      .leader_size = l->end.cp_index - l->start,
+      .start_state = state,
+  };
+  darray_push(l->olds, olds);
+}
+
+int64_t lex_begin(int64_t lexer, int64_t scope_id, int64_t has_parser) {
+  Lexer* l = (Lexer*)lexer;
+  if (!has_parser) {
+    _open(l, (int32_t)scope_id, false);
+    return 0;
+  }
+  int32_t state = _save(l);
+  TreeChildren* old = l->edit ? _find_old(l) : NULL;
+  TreeChildren olds = {0};
+  if (old) {
+    TreePiece piece = tree_piece(l->tree, old->child.piece_at);
+    if (_still_holds(l, &piece, old->child.start, (int32_t)scope_id, state)) {
+      _reuse(l, &piece, old->child.piece_at);
+      return 1;
+    }
+    olds = tree_children(l->tree, &piece, old->child.start);
+  }
+  _open_piece(l, (int32_t)scope_id, state, olds);
+  return 0;
+}
+
+void lex_end(int64_t lexer, int64_t is_last) {
+  Lexer* l = (Lexer*)lexer;
+  LexScope scope = *_scope(l);
+  if (scope.has_parser) {
+    TreeScope* piece = tree_scope(l->tree);
+    piece->body_bytesize = l->end.byte_index - scope.body_at;
+    piece->over = scope.read_end > l->end.cp_index ? scope.read_end - l->end.cp_index : 0;
+    piece->end_state = _save(l);
+    piece->is_reusable = is_last;
+    ll_end(l->parser, _match(l));
+    l->olds = darray_grow(l->olds, darray_size(l->olds) - 1);
+  }
+  l->scopes = darray_grow(l->scopes, darray_size(l->scopes) - 1);
+  if (darray_size(l->scopes)) {
+    _read_to(l, scope.read_end);
+  }
 }
 
 void lex_fail(int64_t lexer) { ((Lexer*)lexer)->has_failed = true; }
 
 int64_t lex_hook(int64_t lexer, int64_t hook_id) {
   Lexer* l = (Lexer*)lexer;
-  return l->code->hook(l->user, (int32_t)hook_id, _match(l));
+  return l->code->hook(l->user.data, (int32_t)hook_id, _match(l));
 }
 
 void lex_undeclared(int64_t lexer, int64_t hook_id) {
@@ -82,49 +177,59 @@ static void _skip(Lexer* l, int32_t scope_id) {
   if (l->end.cp_index == l->start) {
     ustr_iter_next(&l->end);
   }
-  size_t size = darray_size(*l->errors);
-  LexError* last = size ? &(*l->errors)[size - 1] : NULL;
-  if (last && last->kind == LEX_SKIPPED && last->span.end == l->start) {
+  TreeError* last = tree_last_error(l->tree);
+  if (last && last->kind == TREE_SKIPPED && last->scope_id == scope_id && last->span.end == l->start) {
     last->span.end = l->end.cp_index;
   } else {
-    LexError error = {.kind = LEX_SKIPPED, .scope_id = scope_id, .span = _match(l)};
-    darray_push(*l->errors, error);
+    tree_error(l->tree, (TreeError){.kind = TREE_SKIPPED, .scope_id = scope_id, .span = _match(l)});
   }
 }
 
 static void _step(Lexer* l) {
   int64_t lexer = (int64_t)l;
   size_t depth = darray_size(l->scopes);
-  int32_t scope_id = l->scopes[depth - 1].scope_id;
-  bool is_eof = l->end.byte_index == l->end.bytesize;
+  int32_t scope_id = _scope(l)->scope_id;
+  bool is_eof = _is_eof(l->end);
   int64_t eof_action = is_eof ? l->code->eof(lexer, scope_id) : 0;
   l->start = l->end.cp_index;
   l->next = l->end;
   int64_t action_id = eof_action ? eof_action : l->code->scan(lexer, scope_id);
+  _note_read(l);
   l->has_failed = !action_id;
   if (action_id) {
     l->code->act(lexer, action_id);
   }
   if (!l->has_failed) {
     if (eof_action && darray_size(l->scopes) == depth) {
-      lex_end(lexer); // there is nothing left, even without .end
+      lex_end(lexer, true); // there is nothing left, even without .end
     }
   } else if (is_eof) {
-    LexError error = {.kind = LEX_UNCLOSED, .scope_id = scope_id, .span = _match(l)};
-    darray_push(*l->errors, error);
-    lex_end(lexer);
+    tree_error(l->tree, (TreeError){.kind = TREE_UNCLOSED, .scope_id = scope_id, .span = _match(l)});
+    lex_end(lexer, true);
   } else {
     _skip(l, scope_id);
   }
 }
 
-void lex_run(const LexCode* code, const char* text, LlParser* parser, LexErrors* errors, void* user) {
-  Lexer l = {.code = code, .parser = parser, .errors = errors, .user = user};
+uint32_t lex_run(const LexCode* code, const LlCode* parser_code, Tree* tree, const char* text, const LexEdit* edit,
+                 LexUser user) {
+  Lexer l = {.code = code, .parser = ll_new(parser_code, tree), .tree = tree, .edit = edit, .user = user};
   l.scopes = darray_new(sizeof(LexScope), 0);
+  l.olds = darray_new(sizeof(TreeChildren), 0);
   ustr_iter_init(&l.end, text, 0);
-  lex_begin((int64_t)&l, code->main_scope_id, true);
+  TreeChildren olds = {0};
+  if (edit) {
+    TreeChild old = tree_main(tree, edit->version);
+    TreePiece piece = tree_piece(tree, old.piece_at);
+    olds = tree_children(tree, &piece, old.start);
+    _load(&l, piece.scope.start_state);
+  }
+  _open_piece(&l, code->main_scope_id, _save(&l), olds);
   while (darray_size(l.scopes)) {
     _step(&l);
   }
   darray_del(l.scopes);
+  darray_del(l.olds);
+  ll_del(l.parser);
+  return tree->root;
 }

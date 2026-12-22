@@ -4,6 +4,7 @@
 #include "../src/darray.h"
 #include "../src/lexer.h"
 #include "../src/vpa_gen.h"
+#include "rand.h"
 #include <assert.h>
 #include <mir-gen.h>
 #include <stdio.h>
@@ -14,7 +15,7 @@
 //
 // One scope per line: name, `!` = has a parser, leader (`-` = none), lines. `>S` calls a scope, `""` is empty.
 // Then maybe a lookahead, then actions: a-z are tokens. The ids are those of ll_grammar.h.
-// In patterns, E is a 2-byte codepoint, C a 3-byte one.
+// In patterns, E is a 2-byte codepoint, C a 3-byte one, `ab|c` an alternative (not for the reference lexer).
 
 typedef struct {
   int32_t first;
@@ -47,7 +48,7 @@ typedef struct {
 } Scope;
 
 typedef struct {
-  Scope scopes[4];
+  Scope scopes[6];
   int32_t scope_size;
   int32_t effects[26][4]; // by hook letter
   int32_t effect_size[26];
@@ -151,9 +152,13 @@ static Grammar _read_grammar(const char* src) {
 // --- As input of vpa_gen ---
 
 static ReIr _pattern_ir(Pattern* pattern) {
-  ReIr ir = re_ir_new();
+  ReIr ir = re_ir_emit(re_ir_new(), RE_IR_LPAREN, 0, 0, 0, 0);
   for (int32_t i = 0; i < pattern->size; i++) {
     Item item = pattern->items[i];
+    if (item.first == '|') {
+      ir = re_ir_emit(ir, RE_IR_FORK, 0, 0, 0, 0);
+      continue;
+    }
     ReIrKind kinds[8] = {RE_IR_LPAREN, RE_IR_RANGE_BEGIN, RE_IR_APPEND_CH, RE_IR_RANGE_END};
     int32_t size = 4;
     if (item.multiplier == '+' || item.multiplier == '*') {
@@ -167,7 +172,7 @@ static ReIr _pattern_ir(Pattern* pattern) {
       ir = re_ir_emit(ir, kinds[j], item.first, item.last, 0, 0);
     }
   }
-  return ir;
+  return re_ir_emit(ir, RE_IR_RPAREN, 0, 0, 0, 0);
 }
 
 static VpaActionUnits _units(const int32_t* units, int32_t size) {
@@ -276,4 +281,63 @@ static LexCode _jit(MIR_context_t ctx, VpaGenInput* input) {
       .eof = (int64_t (*)(int64_t, int64_t))funcs.eof->addr,
       .main_scope_id = MAIN_SCOPE_ID,
   };
+}
+
+// --- Random scopes ---
+
+static char* _random_item(uint32_t* seed, char* p) {
+  const char* items[] = {"a", "b", "c", "E", "C", "[a-b]", "[b-c]", "[c-C]"};
+  return p + sprintf(p, "%s", items[_rand(seed, 8)]);
+}
+
+static char* _random_pattern(uint32_t* seed, char* p) {
+  p = _random_item(seed, p); // so it can't be empty
+  for (uint32_t size = _rand(seed, 3); size; size--) {
+    p = _random_item(seed, p);
+    p += sprintf(p, "%s", (const char*[]){"", "?", "*", "+"}[_rand(seed, 4)]);
+  }
+  return p;
+}
+
+static char* _random_lookahead(uint32_t* seed, char* p) {
+  uint32_t kind = _rand(seed, 8);
+  if (kind < 2) {
+    *p++ = ' ';
+    *p++ = "&!"[kind];
+    return _random_pattern(seed, p);
+  }
+  return p + sprintf(p, "%s", kind == 2 ? " &.v" : kind == 3 ? " !.v" : "");
+}
+
+[[maybe_unused]] static void _random_scopes(uint32_t* seed, char* p) {
+  const char* units[] = {"", " a", " b c", " x d", " .v", " .w a", " .fail", " a .fail b"};
+  p += sprintf(p, "%%ignore x\n%%.w=e|.fail\n%%.u=f|.end\n");
+  for (int32_t i = 0; i < 3; i++) {
+    if (i == 0) {
+      p += sprintf(p, "M! - ");
+    } else {
+      p += sprintf(p, "%c%c ", "MST"[i], " !"[_rand(seed, 2)]);
+      p = _random_pattern(seed, p);
+      p += sprintf(p, "%s .begin%s ", _rand(seed, 3) ? "" : " .v", _rand(seed, 3) ? "" : " s");
+      p += sprintf(p, "; ");
+      p = _random_pattern(seed, p);
+      p = _random_lookahead(seed, p);
+      p += sprintf(p, "%s ", (const char*[]){" .end", " .end e", " a .end", " .u"}[_rand(seed, 4)]);
+    }
+    for (uint32_t size = 1 + _rand(seed, 4); size; size--) {
+      p += sprintf(p, "; ");
+      p = _random_pattern(seed, p);
+      p = _random_lookahead(seed, p);
+      p += sprintf(p, "%s ", units[_rand(seed, 8)]);
+    }
+    p += sprintf(p, "%s", (const char*[]){"", "; >S ", "; >T ", "; >S ; >T "}[_rand(seed, 4)]);
+    if (_rand(seed, 3) == 0) {
+      p += sprintf(p, "; \"\"");
+      p = _random_lookahead(seed, p);
+      p += sprintf(p, "%s ", i && _rand(seed, 2) ? " .end" : " .fail");
+    }
+    p += sprintf(p, "%s", (const char*[]){"", "; EOF .end ", "; EOF e "}[_rand(seed, 3)]);
+    *p++ = '\n';
+  }
+  *p = 0;
 }

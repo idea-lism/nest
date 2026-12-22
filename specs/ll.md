@@ -81,20 +81,13 @@ typedef struct {
 } Span;
 
 typedef struct {
-  int32_t scope_id;
-  int32_t term_id; // the rejected term, 0 = scope ended too early
-  Span span;
-} LlParseError;
-typedef LlParseError* LlParseErrors;
-
-typedef struct {
   void (*expand)(int64_t parser, int64_t symbol, int64_t term_id); // ll_expand
   int32_t term_size; // term ids are below this
 } LlCode;
 typedef struct LlParser LlParser;
 
-// Without a tree, only errors are reported.
-LlParser* ll_new(const LlCode* code, Tree* tree, LlParseErrors* errors);
+// Errors go to the tree.
+LlParser* ll_new(const LlCode* code, Tree* tree);
 void ll_del(LlParser* p);
 
 // Terms that can come next in the current scope, for error messages. 0 = the scope can end. Caller frees the darray.
@@ -103,6 +96,9 @@ int32_t* ll_expected(LlParser* p);
 void ll_begin(LlParser* p, int32_t scope_id, Span leader);
 void ll_feed(LlParser* p, int32_t token_id, Span span);
 void ll_end(LlParser* p, Span closing);
+
+// A whole scope from an older version. `child` is where it starts now.
+void ll_reuse(LlParser* p, int32_t scope_id, Span leader, TreeChild child);
 ```
 
 - `ll_begin` also feeds the scope term to the enclosing parser, so nodes come in source order.

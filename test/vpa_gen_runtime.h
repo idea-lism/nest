@@ -1,4 +1,5 @@
-// Records what the lexer does, instead of parsing. Used by the test, and by the C it generates.
+// Records what the lexer does, instead of parsing. The tree gets empty scopes, to hold the errors. Used by the test,
+// and by the C it generates.
 #pragma once
 
 #include "../src/darray.h"
@@ -18,9 +19,18 @@ static void _trace(const char* format, ...) {
   va_end(args);
 }
 
+LlParser* ll_new(const LlCode* code, Tree* tree) {
+  (void)code;
+  return (LlParser*)tree;
+}
+
+void ll_del(LlParser* p) { (void)p; }
+
 void ll_begin(LlParser* p, int32_t scope_id, Span leader) {
-  (void)p;
   _trace("%c[%d,%d]( ", 'A' + scope_id - 27, leader.start, leader.end);
+  if (p) {
+    tree_open((Tree*)p, leader.start, 0);
+  }
 }
 
 void ll_feed(LlParser* p, int32_t token_id, Span span) {
@@ -29,8 +39,16 @@ void ll_feed(LlParser* p, int32_t token_id, Span span) {
 }
 
 void ll_end(LlParser* p, Span closing) {
-  (void)p;
   _trace(")[%d,%d] ", closing.start, closing.end);
+  if (p) {
+    tree_close((Tree*)p, closing.end, false);
+  }
+}
+
+void ll_reuse(LlParser* p, int32_t scope_id, Span leader, TreeChild child) {
+  (void)scope_id;
+  (void)leader;
+  tree_reuse((Tree*)p, child);
 }
 
 // Returns *user, or something from 0 to 3.
@@ -43,12 +61,13 @@ static void trace_run(const LexCode* code, const char* text, void* user) {
   trace_size = 0;
   trace[0] = 0;
   char* s = ustr_new(strlen(text), text);
-  LexErrors errors = darray_new(sizeof(LexError), 0);
-  lex_run(code, s, NULL, &errors, user);
+  Tree* tree = tree_new();
+  TreeErrors errors = tree_errors(tree, lex_run(code, NULL, tree, s, NULL, (LexUser){.data = user}));
   for (size_t i = 0; i < darray_size(errors); i++) {
-    _trace("%s %c[%d,%d] ", errors[i].kind == LEX_SKIPPED ? "skipped" : "unclosed", 'A' + errors[i].scope_id - 27,
+    _trace("%s %c[%d,%d] ", errors[i].kind == TREE_SKIPPED ? "skipped" : "unclosed", 'A' + errors[i].scope_id - 27,
            errors[i].span.start, errors[i].span.end);
   }
   darray_del(errors);
+  tree_del(tree);
   ustr_del(s);
 }
