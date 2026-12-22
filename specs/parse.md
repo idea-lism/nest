@@ -14,6 +14,21 @@ Parser generator combining visibly pushdown automata (VPA) and an LL(1) parser.
 1. a manual pushdown automaton lexes the source into a scoped token stream
 2. a recursive descent parser parses each scope's token stream
 
+```c
+typedef struct {
+  VpaGenInput vpa; // macros still in place, their scope_id is 0
+  LlRules ll_rules;
+  Symtab tags;      // from 1, 0 = untagged
+  Bitset* literals; // ids of the tokens written as "...", named `lit.<text>`
+  char error[256];  // "line:col: message", empty = none
+} ParseState;
+
+bool parse_nest(ParseState* ps, const char* src); // false on error
+void parse_state_free(ParseState* ps);
+```
+
+It stops at the first error. Names are resolved at the end, so an undefined scope, rule or fragment is a parse error.
+
 The rest of this spec is about generated parsers.
 
 `specs/bootstrap.nest` is the full syntax definition, in its own syntax.
@@ -87,3 +102,4 @@ Semantics (also validated in [post process](post_process.md)):
 Should at least check these cases:
 
 - `/[a-]/`, `/[-a]/` regexp with bad range, should report syntax error
+- Damaged sources end in an error at a place in the source, never in a hang or crash.

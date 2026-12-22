@@ -38,6 +38,7 @@ nest/
 │   ├── ll_parser.c / .h      # runtime LL(1) parser: terms in, tree and errors out
 │   ├── tree.c / tree.h       # runtime parse tree: immutable pieces, one per scope; errors
 │   ├── tree_gen.c / .h       # rules -> C structs and getters for the parse tree
+│   ├── parse.c / parse.h     # .nest source -> scopes and rules, names resolved
 │   ├── vpa.h                 # VPA/scoped-lexer data types
 │   ├── vpa_gen.c / .h        # scopes -> MIR: scanners, lookahead, actions
 │   ├── lexer.c / .h          # runtime lexer: scope stack, feeds the parser, skips old scopes after an edit
@@ -74,6 +75,7 @@ nest/
 │   ├── ll_grammar.h          # test helper: grammars from strings, random grammars, PEG matcher
 │   ├── ll_sentence.h         # test helper: grammar -> JIT, random sentences with their expected tree
 │   ├── test_tree_gen.c       # spec example; random grammars walked with the compiled getters
+│   ├── test_parse.c          # structure, regexp matches, every error, bootstrap.nest, damaged sources
 │   ├── test_re.c             # ReRange add/merge/negate/ignore-case
 │   ├── test_re_ir.c          # ReIr emit/clone/literal build/validate
 │   ├── test_symtab.c         # intern/find/get/count

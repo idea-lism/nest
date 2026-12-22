@@ -78,6 +78,10 @@ exe "test_tree_gen",
   srcs: %w[test/test_tree_gen.c src/tree_gen.c src/symtab.c src/ll_parser.c src/tree.c src/ll.c src/ll_gen.c src/codegen.c src/bitset.c src/darray.c src/xmalloc.c],
   deps: %w[mir]
 
+exe "test_parse",
+  srcs: %w[test/test_parse.c src/parse.c src/ll.c src/aut_gen.c src/aut.c src/re.c src/re_ir.c src/symtab.c src/codegen.c src/bitset.c src/darray.c src/xmalloc.c],
+  deps: %w[ustr mir]
+
 exe "test_codegen",
   srcs: %w[test/test_codegen.c src/codegen.c src/darray.c src/xmalloc.c],
   deps: %w[mir]

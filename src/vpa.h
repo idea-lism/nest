@@ -60,7 +60,7 @@ typedef struct {
 typedef VpaUnit* VpaUnits;
 
 typedef struct {
-  int32_t scope_id; // scopes[scope_id - tokens_count]
+  int32_t scope_id; // after the token ids, 0 for macros
   char* name;       // (owned)
   VpaUnit leader;
   VpaUnits children;
@@ -81,8 +81,8 @@ typedef EffectDecl* EffectDecls;
 typedef struct {
   VpaScope* scopes;
   EffectDecls effect_decls; // owned by ParseState
-  Symtab tokens;            // owned by ParseState, can be used to lookup token name, start from 1
-  Symtab hooks;             // owned by ParseState, can be used to lookup hook name, start from 0
+  Symtab tokens;            // owned by ParseState, names without @, start from 1
+  Symtab hooks;             // owned by ParseState, names without the dot, start from 1
   Symtab ignore_names;      // owned by ParseState, names of tokens to suppress from stream
   const char* source_file_name;
   ReFrags re_frags; // owned by ParseState, indexed by frag_id

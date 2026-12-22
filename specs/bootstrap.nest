@@ -111,6 +111,13 @@ ll_tag = /:/ .begin {
   *noise
 }
 
+*re_classes = {
+  /\\s/ @re_space_class
+  /\\w/ @re_word_class
+  /\\d/ @re_digit_class
+  /\\h/ @re_hex_class
+}
+
 *re_ops = @{
   "|"
   "("
@@ -124,10 +131,7 @@ re = /(b|i|ib|bi)?\// .set_re_mode .begin {
   /\// .end
   charclass
   /\./ @re_dot
-  /\\s/ @re_space_class
-  /\\w/ @re_word_class
-  /\\d/ @re_digit_class
-  /\\h/ @re_hex_class
+  *re_classes
   re_ref
   *re_ops
   *chars
@@ -143,6 +147,7 @@ charclass = /\[\^?/ .set_cc_kind .begin {
   "" &"/" .end # populate error to regexp
   /\]/ .end
   /-/ @range_sep
+  *re_classes
   *escapes
   /[^\/]/ @plain_char # a literal slash is written \/
 }
@@ -203,11 +208,16 @@ effect = [
 define_frag = "%define" @re_frag_id re
 
 vpa_rule = @vpa_id "=" [
+  vpa_leader action* scope? : with_leader
+  scope : bare # only `main` has no leader
+]
+
+vpa_leader = [
   re
   re_str
   @pseudo_frag_eof
   @re_frag_id
-] action* scope?
+]
 
 vpa_module_rule = @module_id "=" [
   scope
@@ -281,10 +291,15 @@ re_unit = [
 
 charclass = charclass_unit+
 
-charclass_unit = charclass_char [
-  @range_sep charclass_char : range
-  : single
+charclass_unit = [
+  charclass_char charclass_range_end?
+  @re_space_class
+  @re_word_class
+  @re_digit_class
+  @re_hex_class
 ]
+
+charclass_range_end = @range_sep charclass_char
 
 charclass_char = [
   @codepoint
