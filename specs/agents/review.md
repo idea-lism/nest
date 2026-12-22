@@ -1,3 +1,11 @@
+### Spec-driven
+
+Spec must be self-consistent.
+
+Implementation must follow spec.
+
+Avoid over-spec. Coding agents these days got the idea and can infer much details. If spec vibrates fiercely as implementation / bugfixes going on, then it is over-specs.
+
 ### We don't allow stub/fake/empty tests
 
 In a TDD point-of-view -- if an empty implementation makes the test pass -- then it is considered FAKE.
@@ -10,6 +18,10 @@ Checking same conditions over and over again is a bad smell, it shows there's no
 
 Avoid over-engineering. Only make changes that are directly requested or clearly necessary. Keep solutions
 simple and focused.
+
+- Clean code. No forgot-to-delete remnants that is not called.
+
+- Clear naming. A reader should get the meaning without much context.
 
 - Don't add features, refactor code, or make "improvements" beyond what was asked. A bug fix doesn't need surrounding code cleaned up. A simple feature doesn't need extra configurability. Don't add docstrings,
 comments, or type annotations to code you didn't change. Only add comments where the logic isn't self-
