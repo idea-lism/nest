@@ -1,4 +1,4 @@
-1:4: [main]: syntax error after expr
+1:4: [main]: ends too early
 ------
 @ident "x"
 @assign "="

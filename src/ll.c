@@ -127,6 +127,22 @@ static LlTable* _lower(LlRules rules) {
   return t;
 }
 
+bool ll_is_optional(const LlUnit* unit) { return unit->multiplier == LL_MAYBE || unit->multiplier == LL_STAR; }
+
+bool ll_is_repetition(const LlUnit* unit) { return unit->multiplier == LL_PLUS || unit->multiplier == LL_STAR; }
+
+LlRule* ll_definition(LlRules rules, LlSymbol symbol) {
+  if (symbol < 0) {
+    return &rules[-symbol - 1];
+  }
+  for (size_t i = 0; i < darray_size(rules); i++) {
+    if (rules[i].scope_id == symbol) {
+      return &rules[i];
+    }
+  }
+  return NULL;
+}
+
 // --- Analyze ---
 
 // Left to right: what the production adds to its row.

@@ -1,0 +1,76 @@
+#!/usr/bin/env ruby
+# specs/example_test.md
+# Usage: scripts/test_examples [debug|release]
+
+require 'fileutils'
+require 'open3'
+require 'shellwords'
+
+MODE = ARGV[0] || "debug"
+ROOT = File.expand_path("..", __dir__)
+NEST = "#{ROOT}/build/#{MODE}/nest"
+CC = ENV["CC"] || "cc"
+CFLAGS = ENV["CFLAGS"] || (MODE == "debug" ? "-std=c23 -O0 -g -fsanitize=address,undefined" : "-std=c23 -O2")
+WORK_DIR = "#{ROOT}/build/#{MODE}/test_examples"
+SEPARATOR = "------\n"
+
+abort "#{NEST} not found, run: ruby config.rb #{MODE} && ninja" unless File.executable?(NEST)
+
+# Names of the @tokens at the start of each line
+def leaves(section)
+  section.scan(/^ *(@\S+)/).flatten
+end
+
+# Without errors, the tree has exactly the tokens of the lexer.
+def tokens_differ?(output)
+  errors, tokens, tree = output.split(SEPARATOR, 3)
+  errors.empty? && leaves(tokens) != leaves(tree)
+end
+
+def build(name, grammar)
+  main = "#{WORK_DIR}/#{name}.c"
+  File.write main, "#define #{name.upcase}_IMPLEMENTATION\n#define #{name.upcase}_MAIN\n#include \"#{name}.h\"\n"
+  [[NEST, "c", grammar, "-p", name], [*CC.shellsplit, *CFLAGS.shellsplit, main, "-o", "#{WORK_DIR}/#{name}"]].each do |cmd|
+    message, status = Open3.capture2e(*cmd, chdir: WORK_DIR)
+    return message unless status.success?
+  end
+  nil
+end
+
+passed = 0
+failed = []
+skipped = []
+FileUtils.rm_rf WORK_DIR
+FileUtils.mkdir_p WORK_DIR
+
+Dir.glob("#{ROOT}/test/examples/*/grammar.nest").sort.each do |grammar|
+  dir = File.dirname(grammar)
+  name = File.basename(dir)
+  if File.read(grammar).include?("[[peg]]") # not converted yet
+    skipped << name
+    next
+  end
+  if (message = build(name, grammar))
+    failed << name
+    puts "FAIL #{name}: build", message
+    next
+  end
+  Dir.glob("#{dir}/*.input").sort.each do |input|
+    expected = input.sub(/\.input$/, ".expected")
+    actual = "#{WORK_DIR}/actual"
+    output, = Open3.capture2e("#{WORK_DIR}/#{name}", input)
+    File.write actual, output
+    diff, same = Open3.capture2e("diff", "-u", expected, actual)
+    if same.success? && !tokens_differ?(output)
+      passed += 1
+    else
+      failed << "#{name}/#{File.basename(input, '.input')}"
+      puts "FAIL #{failed.last}", same.success? ? "the tree does not have the tokens of the lexer" : diff
+    end
+  end
+end
+
+FileUtils.rm_rf WORK_DIR
+puts "#{passed} passed, #{failed.size} failed"
+puts "skipped, still [[peg]]: #{skipped.join(', ')}" unless skipped.empty?
+exit failed.empty?

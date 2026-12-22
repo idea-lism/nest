@@ -8,7 +8,7 @@ Lexers and parsers are generated as [MIR](https://github.com/vnmakarov/mir). The
 - DFAs and the LL(1) prediction table become branches, not data tables.
 
 ```c
-void codegen_write_c(MIR_context_t ctx, MIR_module_t module, const char* runtime, FILE* out);
+void codegen_write_c(MIR_context_t ctx, MIR_module_t module, FILE* out); // behind the runtime
 ```
 
 ## mir2c limits

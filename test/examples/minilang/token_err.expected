@@ -1,6 +1,8 @@
-1:8: token error
+1:9: token error
+1:10: [main]: syntax error at @semi
 ------
 @lit.let "let"
 @ident "x"
 @assign "="
+@semi ";"
 ------

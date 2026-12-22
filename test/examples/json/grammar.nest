@@ -12,7 +12,7 @@ main = {
   /[}]/ @rbrace
   EOF .end
 }
-[[peg]]
+[[ll]]
 main = value
 value = [
   @number

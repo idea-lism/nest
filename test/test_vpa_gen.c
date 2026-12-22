@@ -344,7 +344,8 @@ static void test_write_c(void) {
   VpaGenInput input = _vpa_input(&c.grammar);
   vpa_gen(ctx, &input);
   MIR_finish_module(ctx);
-  codegen_write_c(ctx, module, "#include \"test/vpa_gen_runtime.h\"\n#include <stdlib.h>\n", out);
+  fputs("#include \"test/vpa_gen_runtime.h\"\n#include <stdlib.h>\n", out);
+  codegen_write_c(ctx, module, out);
   MIR_finish(ctx);
   _del_input(&input);
   fprintf(out,

@@ -1,0 +1,26 @@
+------
+@call_name "f"
+@lparen "("
+@call_name "g"
+@lparen "("
+@number "1"
+@rparen ")"
+@name "x"
+@rparen ")"
+@name "y"
+------
+main
+  item
+    @call_name
+    @lparen
+    item
+      @call_name
+      @lparen
+      item
+        @number
+      @rparen
+    item
+      @name
+    @rparen
+  item
+    @name

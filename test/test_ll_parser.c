@@ -313,8 +313,8 @@ static void test_write_c(void) {
   LlTable* table = ll_compile(c.rules, &error);
   MIR_context_t ctx = MIR_init();
   MIR_item_t expand;
-  codegen_write_c(ctx, _gen_module(ctx, table, &expand),
-                  "#include \"src/darray.h\"\n#include \"src/ll_parser.h\"\n#include <stdio.h>\n", out);
+  fputs("#include \"src/darray.h\"\n#include \"src/ll_parser.h\"\n#include <stdio.h>\n", out);
+  codegen_write_c(ctx, _gen_module(ctx, table, &expand), out);
   MIR_finish(ctx);
   ll_table_del(table);
   fputs("static int events[][4] = {\n", out);

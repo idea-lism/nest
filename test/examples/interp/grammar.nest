@@ -26,7 +26,7 @@ interp = /\#[{]/ .begin @interp_open {
   str
 }
 
-[[peg]]
+[[ll]]
 main = value*
 value = [
   str

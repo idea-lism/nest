@@ -10,7 +10,7 @@ Implementations must follow specs. Specs are the user's area: propose changes, d
 
 ## Current state
 
-Refactor in progress. The old LLVM IR and PEG backends are removed. `nest v` and `nest c` work on the new pipeline, the other commands are missing. `src/g4.c`, `src/g4.nest`, `benchmark/`, `examples/`, and `test/examples/` are kept for later phases but are not built or run.
+Refactor in progress. The old LLVM IR and PEG backends are removed. `nest v` and `nest c` work on the new pipeline, the other commands are missing. `src/g4.c`, `src/g4.nest`, `benchmark/`, and `examples/` are kept for later phases but are not built or run.
 
 ## Project tree
 
@@ -41,6 +41,7 @@ nest/
 │   ├── parse.c / parse.h     # .nest source -> scopes and rules, names resolved
 │   ├── post_process.c / .h   # ParseState -> macros inlined, branches tagged, grammar checked
 │   ├── header_gen.c / .h     # ParseState -> <prefix>.h: API, runtime, lexer, parser, getters
+│   ├── main_gen.c / .h       # <PREFIX>_MAIN: prints errors, tokens and tree of a file
 │   ├── nest.c                # the `nest` command: v, c
 │   ├── vpa.h                 # VPA/scoped-lexer data types
 │   ├── vpa_gen.c / .h        # scopes -> MIR: scanners, lookahead, actions
@@ -87,7 +88,7 @@ nest/
 │   ├── test_symtab.c         # intern/find/get/count
 │   ├── test_ustr.c           # UTF-8 validation, slicing, iterator seek
 │   ├── test_xmalloc.c        # leak tracing via compiled child programs
-│   └── examples/             # old end-to-end grammars; not run
+│   └── examples/             # end-to-end grammars, run by scripts/test_examples
 │
 ├── specs/
 │   ├── agents/
@@ -111,7 +112,7 @@ nest/
 │   ├── bootstrap.nest        # grammar reference, LL(1) syntax
 │   ├── building.md           # build conventions
 │   ├── cli.md                # `nest` CLI
-│   ├── example_test.md       # end-to-end test contract; no runner yet
+│   ├── example_test.md       # end-to-end test contract
 │   └── g4.md                 # .g4 importer design; deferred
 │
 ├── doc/
@@ -120,6 +121,7 @@ nest/
 │
 ├── scripts/
 │   ├── test                  # build + run every test_* binary
+│   ├── test_examples         # generated parsers on test/examples/
 │   ├── bench                 # build + run every bench_* binary
 │   ├── amalgamate.rb  # pastes the runtime into one file, for the generated header
 │   ├── gen_str_header.rb  # a file as a C array, for `nest` itself

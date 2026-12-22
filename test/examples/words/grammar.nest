@@ -5,5 +5,5 @@ main = {
   /\s+/ @space
   EOF .end
 }
-[[peg]]
+[[ll]]
 main = @word*

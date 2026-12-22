@@ -47,3 +47,8 @@ struct LlTable {
   LlRows rows;
   LlSymbols scope_rows; // scope id => row symbol, 0 = none
 };
+
+bool ll_is_optional(const LlUnit* unit);
+bool ll_is_repetition(const LlUnit* unit);
+// The rule a symbol calls, NULL for tokens.
+LlRule* ll_definition(LlRules rules, LlSymbol symbol);

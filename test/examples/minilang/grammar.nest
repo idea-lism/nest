@@ -12,9 +12,9 @@
 main = {
   *keywords
   /\d+/ @number
-  /0x#{HEX}+/ @hex
-  i/true/ @true
-  i/false/ @false
+  /0x\{HEX}+/ @hex
+  i/true/ @bool_true
+  i/false/ @bool_false
   /[a-zA-Z_]\w*/ @ident
   /\s+/ @space
   /#[^\n]*/ @comment
@@ -29,7 +29,7 @@ main = {
   EOF .end
 }
 
-[[peg]]
+[[ll]]
 main = decl+
 decl = [
   fn_decl
@@ -54,12 +54,11 @@ addop = [
 term = factor+<mulop>
 mulop = @star
 factor = [
-  fn_call :fn_call
   @number :num
   @hex :hex
-  @true :is_true
-  @false :is_false
-  @ident :ident
+  @bool_true :is_true
+  @bool_false :is_false
+  @ident call_args? :ident
   @lparen expr @rparen :paren
 ]
-fn_call = @ident @lparen expr*<@comma> @rparen
+call_args = @lparen expr*<@comma> @rparen

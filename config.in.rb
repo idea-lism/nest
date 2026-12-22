@@ -32,7 +32,7 @@ amalgamate "build/nest_runtime.c",
 gen_str_header "build/nest_runtime.inc", from: "build/nest_runtime.c"
 
 exe "nest",
-  srcs: %w[src/nest.c src/header_gen.c src/tree_gen.c src/post_process.c src/parse.c src/c_keyword.c src/vpa_gen.c src/ll.c src/ll_gen.c src/aut_gen.c src/aut.c src/re.c src/re_ir.c src/symtab.c src/codegen.c src/bitset.c src/darray.c src/xmalloc.c],
+  srcs: %w[src/nest.c src/header_gen.c src/main_gen.c src/tree_gen.c src/post_process.c src/parse.c src/c_keyword.c src/vpa_gen.c src/ll.c src/ll_gen.c src/aut_gen.c src/aut.c src/re.c src/re_ir.c src/symtab.c src/codegen.c src/bitset.c src/darray.c src/xmalloc.c],
   deps: %w[ustr mir],
   order_deps: %w[build/nest_runtime.inc]
 

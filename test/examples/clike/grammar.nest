@@ -41,7 +41,7 @@ block = /{/ .begin @lbrace {
   *common
 }
 
-[[peg]]
+[[ll]]
 main = stmt*
 stmt = [
   if_stmt

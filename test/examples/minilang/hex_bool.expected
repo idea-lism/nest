@@ -7,12 +7,12 @@
 @lit.let "let"
 @ident "t"
 @assign "="
-@true "TRUE"
+@bool_true "TRUE"
 @semi ";"
 @lit.let "let"
 @ident "f"
 @assign "="
-@false "false"
+@bool_false "false"
 @semi ";"
 ------
 main
@@ -34,7 +34,7 @@ main
       expr
         term
           factor
-            @true
+            @bool_true
       @semi
   decl
     let_decl
@@ -44,5 +44,5 @@ main
       expr
         term
           factor
-            @false
+            @bool_false
       @semi

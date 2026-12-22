@@ -105,7 +105,8 @@ static void test_write_c(void) {
   FILE* out = fopen(BUILD_DIR "/generated_scan.c", "w");
   assert(out);
   MIR_context_t ctx = MIR_init();
-  codegen_write_c(ctx, _scan_module(ctx), runtime, out);
+  fputs(runtime, out);
+  codegen_write_c(ctx, _scan_module(ctx), out);
   MIR_finish(ctx);
   fputs("int main(void) { rt_run(scan, \"" INPUT "\", stdout); }\n", out);
   fclose(out);

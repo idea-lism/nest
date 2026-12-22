@@ -1,7 +1,12 @@
-1:6: token error
+1:11: unclosed block
 ------
 @lit.if "if"
 @lparen "("
 @ident "x"
 @rparen ")"
+  @lbrace "{"
+  @ident "y"
+  @assign "="
+  @number "1"
+  @semi ";"
 ------

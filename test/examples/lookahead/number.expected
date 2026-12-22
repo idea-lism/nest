@@ -1,0 +1,14 @@
+------
+@size "12"
+@px "px"
+@number "12"
+@number "3"
+------
+main
+  item
+    @size
+    @px
+  item
+    @number
+  item
+    @number

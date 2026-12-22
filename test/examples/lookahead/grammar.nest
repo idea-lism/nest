@@ -1,0 +1,27 @@
+# Lookahead in the lexer: checked after the longest match, never part of the token
+[[vpa]]
+%ignore @space
+%define ID /[a-z]\w*/
+
+main = {
+  "if" !/\w/ @kw_if
+  "px" !/\w/ @px
+  ID &/\s*\(/ @call_name
+  ID @name
+  /\d+/ &"px" @size
+  /\d+/ !/[a-z]/ @number
+  "(" @lparen
+  ")" @rparen
+  /\s+/ @space
+  EOF .end
+}
+
+[[ll]]
+main = item*
+item = [
+  @kw_if
+  @call_name @lparen item* @rparen : call
+  @name
+  @size @px
+  @number
+]

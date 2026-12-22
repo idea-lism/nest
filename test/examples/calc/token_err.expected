@@ -1,4 +1,5 @@
 1:3: token error
+1:4: [main]: ends too early
 ------
 @number "1"
 @plus "+"

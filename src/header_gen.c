@@ -3,6 +3,7 @@
 #include "codegen.h"
 #include "darray.h"
 #include "ll_gen.h"
+#include "main_gen.h"
 #include "tree_gen.h"
 #include "vpa_gen.h"
 
@@ -203,8 +204,7 @@ static int32_t _main_scope_id(Gen* g) {
   return scope->scope_id;
 }
 
-// The lexer and parser, behind the runtime they call
-static void _code(Gen* g, const char* runtime) {
+static void _code(Gen* g) {
   MIR_context_t ctx = MIR_init();
   MIR_module_t module = MIR_new_module(ctx, "nest");
   vpa_gen(ctx, &g->ps->vpa);
@@ -213,8 +213,14 @@ static void _code(Gen* g, const char* runtime) {
   ll_gen(ctx, table, g->ps->literals);
   ll_table_del(table);
   MIR_finish_module(ctx);
-  codegen_write_c(ctx, module, runtime, g->out);
+  codegen_write_c(ctx, module, g->out);
   MIR_finish(ctx);
+}
+
+static void _if_defined(Gen* g, const char* suffix) {
+  fputs("\n#ifdef ", g->out);
+  _upper(g->out, g->prefix);
+  fprintf(g->out, "%s\n", suffix);
 }
 
 void header_gen(ParseState* ps, const char* prefix, const char* runtime, FILE* out) {
@@ -227,10 +233,13 @@ void header_gen(ParseState* ps, const char* prefix, const char* runtime, FILE* o
   _terms(&g);
   _hook_declarations(&g);
 
-  fputs("\n#ifdef ", out);
-  _upper(out, prefix);
-  fputs("_IMPLEMENTATION\n#ifdef __GNUC__\n#pragma GCC system_header // no warnings from here on\n#endif\n\n", out);
-  _code(&g, runtime);
+  _if_defined(&g, "_IMPLEMENTATION");
+  fputs("#ifdef __GNUC__\n#pragma GCC system_header // no warnings from here on\n#endif\n\n", out);
+  fputs(runtime, out);
+  _if_defined(&g, "_MAIN");
+  main_gen_trace(prefix, out);
+  fputs("#endif\n\n", out);
+  _code(&g);
   _hook_dispatch(&g);
   _template(&g, "\nstatic const LexCode _$_lex_code = {lex_scan, lex_look, lex_act, lex_eof, _$_hook, ");
   fprintf(out, "%d};\n", _main_scope_id(&g));
@@ -240,5 +249,7 @@ void header_gen(ParseState* ps, const char* prefix, const char* runtime, FILE* o
   _tok_name(&g);
   fputc('\n', out);
   tree_gen_getters(ps->ll_rules, &ps->vpa.tokens, &ps->tags, ps->literals, prefix, out);
-  fputs("\n#endif\n", out);
+  _if_defined(&g, "_MAIN");
+  main_gen(ps, prefix, out);
+  fputs("#endif\n\n#endif\n", out);
 }

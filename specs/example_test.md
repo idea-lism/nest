@@ -28,9 +28,13 @@ One grammar can have many `<case>` pairs.
 
 Three sections separated by a line containing exactly `------`.
 
-1. **errors** — tokenizer / syntax / post_process error output (may be empty, separator still required).
+1. **errors** — in source order (may be empty, separator still required):
+   - `<line>:<col>: token error`
+   - `<line>:<col>: [<scope>]: syntax error at <token or scope>`
+   - `<line>:<col>: [<scope>]: ends too early`
+   - `<line>:<col>: unclosed <scope>`
 2. **Token list** — one token per line, indented by VPA scope depth.
-   Each line: `<indent><token_name> "<matched text>"`.
+   Each line: `<indent><token_name> "<matched text>"`. It goes on after an error.
 3. **Parse tree** — tree defined by parsing rules, indented by nesting depth.
    Interior nodes are rule names; leaves are token names (no matched text). Empty if there are errors.
 
@@ -84,7 +88,7 @@ Token text is quoted; ASCII control bytes (`0x00`-`0x1f` and `0x7f`) are printed
 
 `scripts/test_examples` iterates every directory under `test/examples/`.
 
-For each directory:
+For each directory, except grammars that are still `[[peg]]`:
 
 1. Run `nest c grammar.nest -p <name>` (prefix = directory name).
 2. Compile `<name>.h` as C with `$CC` (default `cc`).

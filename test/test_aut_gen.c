@@ -287,7 +287,8 @@ static void test_write_c(void) {
   MIR_finish_module(ctx);
   FILE* out = fopen(BUILD_DIR "/generated_aut.c", "w");
   assert(out);
-  codegen_write_c(ctx, module, "#include \"test/aut_gen_runtime.h\"\n#include <stdlib.h>\n", out);
+  fputs("#include \"test/aut_gen_runtime.h\"\n#include <stdlib.h>\n", out);
+  codegen_write_c(ctx, module, out);
   MIR_finish(ctx);
 
   fputs("static int32_t input[10];\n"

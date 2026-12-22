@@ -11,7 +11,7 @@ main = {
   /\s+/ @space
   EOF .end
 }
-[[peg]]
+[[ll]]
 main = expr
 expr = term+<addop>
 addop = [

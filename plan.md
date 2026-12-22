@@ -85,7 +85,7 @@ Accept: spec set complete; a reader can implement the backend from specs alone; 
 ### Stage 3 — Re-implement
 
 #### P3 — Lexer codegen `[~]`
-Done: `aut_gen.c` (one DFA → MIR scanner), `vpa_gen.c` (scopes, actions), `lexer.c` (runtime). Edits reuse old scopes ([tree](specs/tree.md)). `parse.c` reads `.nest` files, `post_process.c` checks them. The parser generated from `bootstrap.nest` reads itself. `nest v` and `nest c` work (`header_gen.c`). Next: `<PREFIX>_MAIN` for the example tests, `nest l`, `nest p`.
+Done: `aut_gen.c` (one DFA → MIR scanner), `vpa_gen.c` (scopes, actions), `lexer.c` (runtime). Edits reuse old scopes ([tree](specs/tree.md)). `parse.c` reads `.nest` files, `post_process.c` checks them. The parser generated from `bootstrap.nest` reads itself. `nest v` and `nest c` work (`header_gen.c`). `<PREFIX>_MAIN` (`main_gen.c`) and `scripts/test_examples` run the examples; `kotlin` is still `[[peg]]`. Next: `nest l`, `nest p`.
 
 `vpa_gen`: scoped regex → NFA → DFA → minimize → MIR, run with MIR's JIT. Implement `nest l`.
 

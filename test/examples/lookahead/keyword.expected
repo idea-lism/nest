@@ -1,0 +1,12 @@
+------
+@kw_if "if"
+@name "iffy"
+@name "i"
+------
+main
+  item
+    @kw_if
+  item
+    @name
+  item
+    @name

@@ -27,8 +27,8 @@ main
             expr
               term
                 factor
-                  fn_call
-                    @ident
+                  @ident
+                  call_args
                     @lparen
                     expr
                       term

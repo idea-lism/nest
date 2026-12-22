@@ -1,3 +1,10 @@
-1:1: token error
+1:5: [interp]: syntax error at str
+1:6: unclosed str
+1:6: unclosed interp
+1:6: unclosed str
 ------
+  @dquote """
+    @interp_open "#{"
+    @ident "x"
+      @dquote """
 ------

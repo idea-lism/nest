@@ -203,18 +203,6 @@ static void _struct_name(Gen* g, LlRule* rule) {
 
 // --- Lay out a rule ---
 
-static LlRule* _definition(Gen* g, LlSymbol symbol) {
-  if (symbol < 0) {
-    return &g->rules[-symbol - 1];
-  }
-  for (size_t i = 0; i < darray_size(g->rules); i++) {
-    if (g->rules[i].scope_id == symbol) {
-      return &g->rules[i];
-    }
-  }
-  return NULL;
-}
-
 static bool _is_literal(Gen* g, LlSymbol symbol) {
   return symbol > 0 && bitset_contains(g->literals, (uint32_t)symbol);
 }
@@ -222,7 +210,7 @@ static bool _is_literal(Gen* g, LlSymbol symbol) {
 static void _add_slot(Gen* g, LlSymbol symbol) {
   Slot slot = {.name_id = -1};
   if (!_is_literal(g, symbol)) {
-    LlRule* rule = _definition(g, symbol);
+    LlRule* rule = ll_definition(g->rules, symbol);
     slot.name_id = symtab_intern(&g->names, rule ? rule->name : symtab_get(g->tokens, symbol));
     slot.index = ++g->used[slot.name_id];
   }
@@ -252,9 +240,6 @@ static void _add_group(Gen* g, LlUnit* unit) {
   g->used = after;
 }
 
-static bool _is_optional(LlUnit* unit) { return unit->multiplier == LL_MAYBE || unit->multiplier == LL_STAR; }
-static bool _is_repetition(LlUnit* unit) { return unit->multiplier == LL_STAR || unit->multiplier == LL_PLUS; }
-
 static void _add_units(Gen* g, LlUnits units) {
   for (size_t i = 0; i < darray_size(units); i++) {
     LlUnit* unit = &units[i];
@@ -262,8 +247,8 @@ static void _add_units(Gen* g, LlUnits units) {
       _add_group(g, unit);
       continue;
     }
-    g->choice_bitsize += _is_optional(unit);
-    if (_is_repetition(unit) || !_is_literal(g, unit->symbol)) {
+    g->choice_bitsize += ll_is_optional(unit);
+    if (ll_is_repetition(unit) || !_is_literal(g, unit->symbol)) {
       _add_slot(g, unit->symbol);
     }
     if (unit->separator && !_is_literal(g, unit->separator)) {
@@ -333,7 +318,7 @@ static void _struct(Gen* g, LlRule* rule) {
 static void _indent(Gen* g, int32_t depth) { fprintf(g->out, "%*s", depth * 2, ""); }
 
 static const char* _kind(Gen* g, LlSymbol symbol) {
-  return symbol < 0 ? "_@Node" : _definition(g, symbol) ? "_@Scope" : "_@Token";
+  return symbol < 0 ? "_@Node" : ll_definition(g->rules, symbol) ? "_@Scope" : "_@Token";
 }
 
 // `node.field = `, or nothing for a repeated literal. Returns the slot.
@@ -413,22 +398,22 @@ static void _load_units(Gen* g, LlUnits units, int32_t depth) {
       continue;
     }
     int32_t choice_at = g->choice_at;
-    g->choice_at += _is_optional(unit);
-    if (!_is_repetition(unit) && _is_literal(g, unit->symbol)) {
+    g->choice_at += ll_is_optional(unit);
+    if (!ll_is_repetition(unit) && _is_literal(g, unit->symbol)) {
       continue; // not stored
     }
-    bool has_block = _is_optional(unit) || _is_repetition(unit);
+    bool has_block = ll_is_optional(unit) || ll_is_repetition(unit);
     if (has_block) {
       _indent(g, depth);
     }
-    if (_is_optional(unit)) {
+    if (ll_is_optional(unit)) {
       fprintf(g->out, "if (choices >> %d & 1) ", choice_at);
     }
     if (has_block) {
       fputs("{\n", g->out);
     }
     _indent(g, depth + has_block);
-    if (_is_repetition(unit)) {
+    if (ll_is_repetition(unit)) {
       _load_repetition(g, unit, depth + has_block);
     } else {
       _load_symbol(g, unit->symbol);

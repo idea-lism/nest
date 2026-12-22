@@ -1,3 +1,9 @@
-1:1: token error
+1:7: unclosed str
 ------
+  @dquote """
+  @str_char "h"
+  @str_char "e"
+  @str_char "l"
+  @str_char "l"
+  @str_char "o"
 ------
