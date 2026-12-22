@@ -68,8 +68,8 @@ nest/
 │   ├── vpa.md                # VPA semantics; generator/codegen sections stale
 │   ├── bootstrap.nest        # grammar reference; PEG syntax, being retargeted to LL(1)
 │   ├── building.md           # build conventions
-│   ├── cli.md                # stale: old `nest` CLI
-│   ├── example_test.md       # stale: old end-to-end test contract
+│   ├── cli.md                # `nest` CLI; no implementation yet
+│   ├── example_test.md       # end-to-end test contract; no runner yet
 │   └── g4.md                 # .g4 importer design; deferred
 │
 ├── doc/

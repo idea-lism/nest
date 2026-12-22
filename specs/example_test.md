@@ -16,11 +16,6 @@ test/examples/
 One grammar can have many `<case>` pairs.
 `<case>` is any stem — `basic`, `empty`, `error`, etc.
 
-### Memoize modes
-
-Each grammar is compiled and tested under both `naive` and `shared` memoize modes.
-Both modes must produce identical output.
-
 ### Expected file format
 
 ```
@@ -80,21 +75,19 @@ main
         @rbrace
 ```
 
-### Generated example
+### Generated program
 
-`nest c` produces `<prefix>.c` which must print both sections:
-the scope-indented token list, then `------`, then the indented parse tree.
-Token text in the token list is quoted; ASCII control bytes (`0x00`-`0x1f` and `0x7f`) are printed as lowercase hex escapes (`\xNN`).
-The `------` separator between errors and the token list is also printed, so the combined captured output matches the expected format directly.
+The `<prefix>.c` from `nest c` prints all three sections and both separators, so its captured output matches the expected format directly.
+Token text is quoted; ASCII control bytes (`0x00`-`0x1f` and `0x7f`) are printed as lowercase hex escapes (`\xNN`).
 
 ### Test runner
 
 `scripts/test_examples` iterates every directory under `test/examples/`.
 
-For each directory, for each memoize mode (`naive`, `shared`):
+For each directory:
 
-1. Run `nest c grammar.nest -p <name> -m <mode>` (prefix = directory name).
-2. Compile `<name>.c` + `<name>.ll` with clang.
+1. Run `nest c grammar.nest -p <name>` (prefix = directory name).
+2. Compile `<name>.c` with `$CC` (default `cc`).
 3. For each `*.input` file, run the binary with the file name as `argv[1]`.
 4. Diff combined output against the matching `*.expected` file.
 5. For success cases (expected output has no errors before the first `------`), validate that parse-tree token leaves are exactly the tokenizer output tokens (after `%ignore` suppression), in the same order and with no missing or extra tokens.
@@ -109,4 +102,4 @@ scripts/test_examples          # uses build/debug/nest
 scripts/test_examples release  # uses build/release/nest
 ```
 
-On failure, print directory name, memoize mode, case name, and a unified diff.
+On failure, print directory name, case name, and a unified diff.

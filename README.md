@@ -1,6 +1,6 @@
 # nest
 
-Regex-to-LLVM-IR compiler and PEG parser generator.
+Super fast parser generator.
 
 ## Build
 
@@ -16,14 +16,13 @@ ninja
 ```
 scripts/test            # release mode
 scripts/test debug      # debug mode with sanitizers
-scripts/test_examples   # run .nest example files
 ```
 
 ## Usage
 
-### Lexer generation
+### Run a lexer (for test, usually)
 
-Given a file with one regex per line (`tokens.txt`):
+Given a file with one regex per line (`token_defs.txt`):
 
 ```
 if
@@ -34,42 +33,46 @@ while
 \s+
 ```
 
-Generate LLVM IR:
+Run it:
 
 ```
-nest l tokens.txt -o lex.ll
+nest l token_defs.txt <some_source_file
 ```
 
-Each line is assigned an `action_id` starting from 1. The generated function has the signature `(i64 state, i64 codepoint) -> {i64 new_state, i64 action_id}`.
+Each line is assigned an `action_id` starting from 1. Outputs token list in text form.
 
 Options:
 
-- `-f <name>` — function name (default: `lex`)
 - `-m <mode>` — `i` for case-insensitive, `b` for binary
-- `-t <triple>` — target triple (default: probe clang)
+
+### Run a parser (for test, usually)
+
+```
+nest p grammar.nest <some_source_file
+```
+
+Outputs AST in text form.
 
 ### Parser generation
 
-Compile a `.nest` syntax file into LLVM IR, a C header, and a usage example:
+Compile a `.nest` syntax file to C
 
 ```
 nest c grammar.nest -p calc
 ```
 
-This produces `calc.ll`, `calc.h`, and `calc.c` in the current directory.
+This produces `<prefix>.c` (here `calc.c`), a self-contained program: `cc -std=c23 calc.c -o calc`.
 
 Options:
 
 - `-p <prefix>` — generated function prefix (required; must match `[a-zA-Z]\w*`, max 64 chars)
-- `-m <mode>` — memoize mode: `none`, `naive`, `shared` (default: `shared`)
-- `-t <triple>` — target triple (default: probe clang)
 - `-v <level>` — verbosity level
 
-The generated `<prefix>.c` usage example:
+The generated `<prefix>.c`:
 
 - Defines a `<prefix>_next_cp(void* userdata)` callback that reads codepoints via a `UstrIter` inside the userdata struct
 - Provides a `tok_name()` helper mapping every `TOK_*` id to its name
-- `main()` reads input, runs `vpa_lex`, iterates the token tree, and prints one line per token
+- `main()` reads the file named by `argv[1]`, runs `<prefix>_parse()`, and prints errors, token list, and AST
 
 ### Syntax reference
 
@@ -80,46 +83,20 @@ nest r    # show bootstrap.nest reference
 
 ## Examples
 
-### Standalone lexer (`examples/simple_lex`)
-
-Generates a longest-match lexer from plain regex patterns.
-
-```sh
-cd examples/simple_lex
-./build.sh
-./main "if x while 42"
-```
-
 ### Full parser (`examples/simple_nest`)
 
-Compiles a `.nest` grammar (VPA lexer + PEG parser) supporting C-like integer
+Compiles a `.nest` grammar (VPA lexer + LL(1) parser) supporting C-like integer
 arithmetic with `if`/`else`/`while` control structures.
 
 ```sh
 cd examples/simple_nest
 ./build.sh
-./main "while (x + 1) { y = 42; }"
+echo 'while (x + 1) { y = 42; }' >input.txt
+./main input.txt
 ```
 
-Both build scripts default to the debug build of `nest`. Override with
+The build script defaults to the debug build of `nest`. Override with
 `NEST=path/to/nest`, `CC`, or `CFLAGS` environment variables.
-
-## Known issues
-
-### Clang crash at `-O2` on generated `.ll`
-
-When compiling a `nest c`–generated `.ll` at `-O2` (or any level that runs GVN
-with memory-dependency analysis), `clang`/LLVM can crash inside GVN on large
-PEG grammars. Disable the GVN memory-dependency analysis to work around it:
-
-```sh
-clang -O2 -mllvm --enable-gvn-memdep=false -c grammar.ll -o grammar.o
-```
-
-This flag is only needed when compiling the generated `.ll` — the runner `.c`
-file can still be compiled with plain `-O2`. The project's
-`scripts/test_examples` and `benchmark/internal/run_internal.rb` already pass
-this flag.
 
 ## Benchmarks
 
@@ -157,7 +134,6 @@ ruby benchmark/run.rb all        # gen + internal + compare + report
 
 Nest-only comparison across:
 
-- **Memoize modes:** `none`, `naive`, `shared`
 - **Optimization:** `-O0`, `-O2`
 - **Input sizes:** 1KB, 10KB, 100KB, 1MB
 

@@ -5,7 +5,7 @@ Read [status.md](status.md) for the pre-refactor audit. Specs are user area: pro
 ## Goals
 
 1. **LL(1) parser** replaces the PEG backend. No packrat memoization, no coloring, no token-array materialization for parsing.
-2. **Bytecode VM** replaces LLVM IR emission + clang. `nest` output = bytecode + C header; interpreter lives in the runtime lib. No clang anywhere, including nest's own bootstrap.
+2. **Bytecode VM** replaces LLVM IR emission + clang. `nest c` output = one self-contained `<prefix>.c` (runtime VM + bytecode). No clang anywhere, including nest's own bootstrap.
 3. **Specs slimmed** to key ideas, data structures, interfaces.
 4. **Syntax tweaks** so `.nest` grammars fit LL(1).
 
@@ -26,7 +26,7 @@ Each subsystem goes through the same three steps, never skipping:
 - **Removed already:** PEG backend, LLVM IR backend, token tree, `nest` CLI, coloring, memtab, header_writer, dead specs.
 - **Built and green:** `ustr`, `darray`, `bitset`, `symtab`, `xmalloc`, `re`, `re_ir`, `aut`, plus their tests. `ninja` succeeds.
 - **Dormant, kept as reference:** `src/g4.c`, `src/g4.nest`, `benchmark/`, `examples/`, `test/examples/`.
-- **Stale:** `specs/cli.md`, `specs/example_test.md`, `specs/g4.md`, `specs/vpa.md` (IR/codegen halves), `doc/nest_syntax.md`, `doc/lex_tricks.md`. Old binaries in `build/*/` still get picked up by `scripts/test` and abort.
+- **Stale:** `specs/g4.md`, `specs/vpa.md` (IR/codegen halves), `doc/nest_syntax.md`, `doc/lex_tricks.md`. Old binaries in `build/*/` still get picked up by `scripts/test` and abort.
 - **Missing:** `ll1.md`, `vm.md`, runtime/VM source, generator source, CLI.
 
 ## Target architecture (end state)
@@ -36,8 +36,8 @@ Each subsystem goes through the same three steps, never skipping:
          → post_process (macro inline, VPA validation)
          → LL(1) analysis (FIRST/FOLLOW, conflict errors)
          → vpa_gen: per-scope DFA (NFA→DFA→minimize) → bytecode/tables
-         → codegen: bytecode (lexer tables + LL(1) parse program) + C header
-         → runtime: libnest_rt interpreter (token streaming, parse, errors)
+         → codegen: <prefix>.c = bytecode (lexer tables + LL(1) parse program) + runtime
+         → runtime: embedded interpreter (token streaming, parse, errors)
 ```
 
 Survive: ustr/darray/bitset/symtab/xmalloc, re + re_ir, aut minus codegen, vpa core, parse + post_process cores, g4 (retargeted).
@@ -50,7 +50,7 @@ State legend: `[ ] todo · [~] in progress · [x] done · [!] blocked (design de
 
 #### P0 — Clean the tree `[ ]`
 - Delete stale build output (`rm -rf build`) so `scripts/test` stops running removed binaries; stale `.ll` / generated headers go with it.
-- Delete stale specs: `cli.md`, `example_test.md`, `g4.md` (18K of old case-law; rewrite from design), `vpa.md` generator/IR sections (rewrite from types).
+- Delete stale specs: `g4.md` (18K of old case-law; rewrite from design), `vpa.md` generator/IR sections (rewrite from types).
 - Delete stale docs: `doc/nest_syntax.md`, `doc/lex_tricks.md` — they describe the PEG/clang world. Keep copies under `notes/` if useful as reference.
 - Delete `scripts/kotlin_*.rb` helpers; they predate the retarget.
 - Keep `src/g4.c` + `g4.nest`, `examples/`, `test/examples/`, `benchmark/` as dormant fixtures for later phases. Do not build or repair them.
@@ -73,8 +73,7 @@ Write, from the target design, not from old code:
 - `vpa.md` — rewrite: VPA types, scope/action table, leader inlining; generator half only as the interface `vpa_gen` consumes.
 - `vm.md` — bytecode format, lexer table format, runtime interface, error reporting.
 - `ll1.md` — FIRST/FOLLOW analysis, conflict = compile error, parse program / token streaming, recovery.
-- `cli.md` — subcommands, outputs, no clang/CC flags, no memoize modes.
-- `example_test.md` — output contract on semantics (token stream, tree/errors), formatting loose.
+- `cli.md`, `example_test.md` — done.
 - `g4.md` — slim to the mapping key ideas to the LL(1) form.
 - `doc/nest_syntax.md` — rewritten for the LL(1) syntax.
 
@@ -87,7 +86,7 @@ Accept: spec set complete; a reader can implement the backend from specs alone; 
 #### P3 — Lexer codegen + VM `[!]` (blocked: P2 `vm.md`, `vpa.md`)
 `vpa_gen`: scoped regex → NFA → DFA → minimize → tables; runtime VM executes lexer bytecode. Implement `nest l`.
 
-Accept: `nest l` on calc/json emits tables + header; the runtime stepper produces the expected token stream; differential test vs a reference matcher.
+Accept: `nest l` on calc/json token definitions prints the expected token list; differential test vs a reference matcher.
 
 #### P4 — LL(1) parser `[!]` (blocked: P2 `ll1.md`)
 FIRST/FOLLOW with conflict errors carrying rule/line; parse program emitted as bytecode; runtime parses the token stream. Implement `nest c`.
