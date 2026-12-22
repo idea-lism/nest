@@ -55,7 +55,7 @@ tok1 tok2 scope1 tok7 tok8
 
 ### The LL(1) parser `[[ll]]`
 
-Define an LL(1) grammar. The concrete syntax is in `bootstrap.nest`.
+Define a grammar in the intersection of PEG and LL(1): both read it the same way. The concrete syntax is in `bootstrap.nest`.
 
 Semantics (also validated in [post process](post_process.md)):
 

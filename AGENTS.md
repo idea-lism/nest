@@ -30,6 +30,11 @@ nest/
 │   ├── aut.c / aut.h         # NFA->DFA builder: transitions, epsilon, actions, determinize, minimize
 │   ├── re.c / re.h           # regex builder on aut: ranges, groups, forks, actions; ReLex line-pattern compiler
 │   ├── re_ir.c / re_ir.h     # flat regex IR: emit, clone, validate, execute into Re
+│   ├── ll.c / ll.h           # LL(1) analysis: rules -> prediction table, grammar errors
+│   ├── ll_intern.h           # prediction table, shared by ll.c and ll_gen.c
+│   ├── ll_gen.c / ll_gen.h   # prediction table -> MIR function ll_expand
+│   ├── ll_parser.c / .h      # runtime LL(1) parser: terms in, tree and errors out
+│   ├── tree.c / tree.h       # runtime parse tree writer
 │   ├── vpa.h                 # VPA/scoped-lexer data types; generator pending rewrite
 │   ├── bitset.c / bitset.h   # bitset for DFA state sets
 │   ├── darray.c / darray.h   # fat-pointer dynamic array
@@ -49,6 +54,9 @@ nest/
 │   ├── test_bitset.c         # bitset set operations
 │   ├── test_codegen.c        # one MIR module, JIT and as compiled C
 │   ├── codegen_runtime.h     # runtime for test_codegen
+│   ├── test_ll.c             # each grammar error; random grammars vs PEG matcher and graph-search FIRST/FOLLOW
+│   ├── test_ll_parser.c      # random sentences through the JIT vs an independent tree decoder; same module as C
+│   ├── ll_grammar.h          # test helper: grammars from strings, random grammars, PEG matcher
 │   ├── test_re.c             # ReRange add/merge/negate/ignore-case
 │   ├── test_re_ir.c          # ReIr emit/clone/literal build/validate
 │   ├── test_symtab.c         # intern/find/get/count
@@ -71,7 +79,8 @@ nest/
 │   ├── ustr.md               # live: ustr interface
 │   ├── xmalloc.md            # live: allocator and leak tracing
 │   ├── parse.md              # scoped LL(1) parser design; no implementation yet
-│   ├── ll.md                 # LL(1) parser interface; no implementation yet
+│   ├── ll.md                 # live: LL(1) analysis, generated code, runtime parser
+│   ├── tree.md               # parse tree layout (live) and access API (no implementation yet)
 │   ├── post_process.md       # LL(1) post-process passes; no implementation yet
 │   ├── vpa.md                # live: VPA types, semantics, token feed; no implementation yet
 │   ├── bootstrap.nest        # grammar reference, LL(1) syntax

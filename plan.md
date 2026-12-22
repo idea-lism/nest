@@ -5,7 +5,7 @@ Read [status.md](status.md) for the pre-refactor audit. Specs are user area: pro
 ## Goals
 
 1. **LL(1) parser** replaces the PEG backend. No packrat memoization, no coloring, no token-array materialization for parsing.
-2. **MIR code generator** replaces LLVM IR emission + clang: we emit [MIR](https://github.com/vnmakarov/mir), mir2c turns it into C. `nest c` output = one self-contained `<prefix>.c` (runtime + generated C). No clang anywhere, including nest's own bootstrap.
+2. **MIR code generator** replaces LLVM IR emission + clang: we emit [MIR](https://github.com/vnmakarov/mir), mir2c turns it into C. `nest c` output = one self-contained `<prefix>.h` (declarations + runtime + generated C). No clang anywhere, including nest's own bootstrap.
 3. **Specs slimmed** to key ideas, data structures, interfaces.
 4. **Syntax tweaks** so `.nest` grammars fit LL(1).
 
@@ -36,7 +36,7 @@ Each subsystem goes through the same three steps, never skipping:
          → post_process (macro inline, VPA validation)
          → LL(1) analysis (FIRST/FOLLOW, conflict errors)
          → vpa_gen: per-scope DFA (NFA→DFA→minimize) → MIR
-         → codegen: <prefix>.c = runtime + C translated from MIR (lexer + LL(1) parser)
+         → codegen: <prefix>.h = declarations + runtime + C translated from MIR (lexer + LL(1) parser)
          → runtime: embedded C (token streaming, parse stack, errors)
 ```
 
@@ -73,6 +73,7 @@ Write, from the target design, not from old code:
 - `vpa.md` — done.
 - `codegen.md` — generated functions and MIR → C drafted. Runtime interface, error reporting still open.
 - `ll.md` — interface drafted. FIRST/FOLLOW analysis, conflict = compile error, parse program / token streaming, recovery.
+- `tree.md` — drafted.
 - `cli.md`, `example_test.md` — done.
 - `g4.md` — slim to the mapping key ideas to the LL(1) form.
 - `doc/nest_syntax.md` — rewritten for the LL(1) syntax.
@@ -88,7 +89,9 @@ Accept: spec set complete; a reader can implement the backend from specs alone; 
 
 Accept: `nest l` on calc/json token definitions prints the expected token list; differential test vs a reference matcher.
 
-#### P4 — LL(1) parser `[!]` (blocked: P2 `ll.md`)
+#### P4 — LL(1) parser `[~]`
+Done: `ll.c` (table, grammar errors), `ll_gen.c` (MIR), `ll_parser.c` and `tree.c` (runtime). Next: tree getters.
+
 FIRST/FOLLOW with conflict errors carrying rule/line; prediction emitted as MIR; runtime parses the token stream. Implement `nest c`.
 
 Accept: calc + clike + json parse via generated C; conflict grammars fail with rule/line; brute-force FIRST/FOLLOW cross-check.

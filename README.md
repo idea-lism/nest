@@ -55,24 +55,29 @@ Outputs AST in text form.
 
 ### Parser generation
 
-Compile a `.nest` syntax file to C
+Compile a `.nest` syntax file to a C header
 
 ```
 nest c grammar.nest -p calc
 ```
 
-This produces `<prefix>.c` (here `calc.c`), a self-contained program: `cc -std=c23 calc.c -o calc`.
+This produces `<prefix>.h` (here `calc.h`), a single self-contained header. In one `.c` file, include the implementation too:
+
+```c
+#define CALC_IMPLEMENTATION
+#include "calc.h"
+```
 
 Options:
 
 - `-p <prefix>` — generated function prefix (required; must match `[a-zA-Z]\w*`, max 64 chars)
 - `-v <level>` — verbosity level
 
-The generated `<prefix>.c`:
+The generated `<prefix>.h`:
 
 - Defines a `<prefix>_next_cp(void* userdata)` callback that reads codepoints via a `UstrIter` inside the userdata struct
 - Provides a `tok_name()` helper mapping every `TOK_*` id to its name
-- `main()` reads the file named by `argv[1]`, runs `<prefix>_parse()`, and prints errors, token list, and AST
+- With `<PREFIX>_MAIN` defined, `main()` reads the file named by `argv[1]`, runs `<prefix>_parse()`, and prints errors, token list, and AST
 
 ### Syntax reference
 

@@ -52,6 +52,13 @@ exe "test_re_ir",
   srcs: %w[test/test_re_ir.c src/re.c src/re_ir.c src/aut.c src/bitset.c src/darray.c src/xmalloc.c],
   deps: %w[ustr]
 
+exe "test_ll",
+  srcs: %w[test/test_ll.c src/bitset.c src/darray.c src/xmalloc.c]
+
+exe "test_ll_parser",
+  srcs: %w[test/test_ll_parser.c src/tree.c src/ll.c src/ll_gen.c src/codegen.c src/bitset.c src/darray.c src/xmalloc.c],
+  deps: %w[mir]
+
 exe "test_codegen",
   srcs: %w[test/test_codegen.c src/codegen.c],
   deps: %w[mir]

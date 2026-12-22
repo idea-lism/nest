@@ -57,7 +57,7 @@ typedef struct {
   VpaUnit leader;       // every scope except main has one
   VpaUnits children;    // body lines: regexp + actions, or scope call
   bool is_macro;        // removed by pp_inline_macros
-  bool has_parser;      // same-name LL(1) rule exists, TODO included
+  bool has_parser;      // same-name LL(1) rule exists, sorry included
   int32_t eof_action;   // action for VPA_EOF, 0 = none
   int32_t source_line;
   int32_t source_col;
@@ -173,9 +173,9 @@ codegen, not VPA.
 
 ## Errors
 
-Lexer errors are recoverable: report, skip one codepoint (or the `.fail` match),
-stay in the scope. Adjacent errors merge into one. If a scope does not accept end
-of input, report, close it, and try the enclosing scope.
+Lexer errors are recoverable: report, skip one codepoint (or the `.fail` match,
+if not empty), stay in the scope. Adjacent errors merge into one. If a scope does
+not accept end of input, report, close it, and try the enclosing scope.
 
 An undeclared `%effect` bit is fatal.
 
@@ -185,7 +185,7 @@ Parse errors: [ll](ll.md).
 
 - Nested scopes, leader inlining, and a scope call from inside a body.
 - Empty-action branches, ignored tokens, and EOF actions.
-- Lexing goes on after each kind of lexer error.
+- Lexing goes on after each kind of lexer error, `.fail` on an empty match included.
 - `%effect` results: 0, one bit, several bits, an undeclared bit.
 - Lookahead: regexp and hook, `&` and `!`, at end of input, fallback to the next
   action on the same state.

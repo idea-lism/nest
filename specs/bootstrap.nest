@@ -82,7 +82,7 @@ lit_scope = "@{" .begin {
 
 ll = /\s*\[\[ll\]\]\n/ .begin {
   "=" @ll_assign
-  "TODO" @ll_todo
+  "sorry" @ll_sorry
   *ll_commons
   branches
   *noise
@@ -309,7 +309,7 @@ ll = @nl* ll_rule ll_next_line*
 ll_next_line = @nl ll_rule?
 
 ll_rule = @ll_id @ll_assign [
-  @ll_todo
+  @ll_sorry
   seq
 ]
 

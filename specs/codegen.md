@@ -2,7 +2,7 @@
 
 Lexers and parsers are generated as [MIR](https://github.com/vnmakarov/mir). The runtime is plain C.
 
-- `nest c`: runtime source + the MIR module as C, by mir2c.
+- `nest c`: one header. Declarations, then under `<PREFIX>_IMPLEMENTATION` the runtime source + the MIR module as C, by mir2c.
 - `nest l`, `nest p`: the same module, by MIR's JIT.
 - DFAs and the LL(1) prediction table become branches, not data tables.
 

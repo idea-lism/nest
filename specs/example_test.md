@@ -32,7 +32,7 @@ Three sections separated by a line containing exactly `------`.
 2. **Token list** — one token per line, indented by VPA scope depth.
    Each line: `<indent><token_name> "<matched text>"`.
 3. **Parse tree** — tree defined by parsing rules, indented by nesting depth.
-   Interior nodes are rule names; leaves are token names (no matched text).
+   Interior nodes are rule names; leaves are token names (no matched text). Empty if there are errors.
 
 #### Multipliers and alternation in the parse tree
 
@@ -77,7 +77,7 @@ main
 
 ### Generated program
 
-The `<prefix>.c` from `nest c` prints all three sections and both separators, so its captured output matches the expected format directly.
+The `<prefix>.h` from `nest c`, compiled with `<PREFIX>_IMPLEMENTATION` and `<PREFIX>_MAIN`, prints all three sections and both separators, so its captured output matches the expected format directly.
 Token text is quoted; ASCII control bytes (`0x00`-`0x1f` and `0x7f`) are printed as lowercase hex escapes (`\xNN`).
 
 ### Test runner
@@ -87,7 +87,7 @@ Token text is quoted; ASCII control bytes (`0x00`-`0x1f` and `0x7f`) are printed
 For each directory:
 
 1. Run `nest c grammar.nest -p <name>` (prefix = directory name).
-2. Compile `<name>.c` with `$CC` (default `cc`).
+2. Compile `<name>.h` as C with `$CC` (default `cc`).
 3. For each `*.input` file, run the binary with the file name as `argv[1]`.
 4. Diff combined output against the matching `*.expected` file.
 5. For success cases (expected output has no errors before the first `------`), validate that parse-tree token leaves are exactly the tokenizer output tokens (after `%ignore` suppression), in the same order and with no missing or extra tokens.

@@ -53,11 +53,13 @@ For each rule, compute nullable, FIRST and FOLLOW.
 
 - Two branches conflict when their FIRST sets overlap, or when a nullable branch's FOLLOW overlaps another branch's FIRST. Report the token and rule.
 - `?`, `*`, `+` and interlace are branches too: one more round vs. stop. So `a+<@nl> @nl*` conflicts on `@nl`.
-- Left recursion is reported as a conflict; no separate left-recursion pass.
+- A branch that can be empty must be the last one.
+- Left recursion is an error: a rule must not reach itself before consuming a token, directly, through other rules, or after parts that can be empty. Repeating something that can be empty counts too.
+- A rule that can never finish is an error, e.g. `a = @x a`. Look through scope calls here; a `sorry` rule can finish.
 - For interlace `lhs*<rhs>` / `lhs+<rhs>`, report an error when both sides are nullable.
 - An undefined rule call is an error.
 - Report rules unreachable from `main`.
-- Skip `TODO` rules.
+- Skip `sorry` rules.
 - Do not expand a call across a scope boundary: the scope token is the terminal.
 
 ### vpa scope validity
@@ -80,7 +82,8 @@ For each rule, compute nullable, FIRST and FOLLOW.
 
 - `main` must exist.
 - No repeated rule names.
-- A rule `= TODO` must match a scope.
+- A rule `= sorry` must match a scope.
+- A rule's choices must fit in 32 bits ([tree](tree.md)); report the rule and its bit count.
 
 ### vpa & ll
 
@@ -88,7 +91,7 @@ For each rule, compute nullable, FIRST and FOLLOW.
 
 - If a VPA scope has a same-name LL(1) rule, set `VpaScope.has_parser = true`.
 - For the `main` scope, `has_parser` must be true.
-- For every VPA scope whose same-name LL(1) rule is not `TODO`, `used_set` must equal `emit_set` of that VPA scope.
+- For every VPA scope whose same-name LL(1) rule is not `sorry`, `used_set` must equal `emit_set` of that VPA scope.
   - `emit_set` contains tokens and scopes. Expand scopes that have no mapped LL(1) rule.
     - Exclude ignored tokens.
     - Include tokens emitted after the scope's `.begin`.
@@ -102,5 +105,7 @@ For each rule, compute nullable, FIRST and FOLLOW.
 ### Acceptance criteria
 
 - Macro inlining: recursion, and cascaded expansion (reorder macro definitions to exercise the topological sort).
-- LL(1) conflicts: overlapping FIRST, nullable branch vs FOLLOW, repetition vs FOLLOW, left recursion, nullable interlace.
+- LL(1) conflicts: overlapping FIRST, nullable branch vs FOLLOW, repetition vs FOLLOW, empty branch not last, left recursion, nullable interlace.
+- Rules that never finish: directly, through other rules, through a scope.
+- Choices: 32 bits pass, 33 fail.
 - Emit set: do not expand scopes that have a mapped LL(1) rule; expansion must terminate.

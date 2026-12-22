@@ -144,7 +144,7 @@
       "patterns": [
         {
           "name": "constant.language.nest",
-          "match": "\\b(?:EOF|TODO)\\b"
+          "match": "\\b(?:EOF|sorry)\\b"
         }
       ]
     },
