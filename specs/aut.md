@@ -57,4 +57,24 @@ void aut_optimize(Aut* a);
 int32_t aut_dfa_nstates(Aut* a);
 ```
 
+### Generated scanner
+
+`src/aut_gen.c`: a DFA → one MIR function ([codegen](codegen.md)), states and ranges as branches.
+
+```c
+// int64_t name(int64_t lexer): the action of the longest match, 0 = none.
+// Conditional actions are checked after the match, so the result is final.
+MIR_item_t aut_gen(MIR_context_t ctx, Aut* a, const char* name);
+```
+
+It calls the runtime:
+
+```c
+int64_t lex_next(int64_t lexer);                     // next codepoint, negative at the end of input
+void lex_accept(int64_t lexer);                      // the match ends here
+int64_t lex_holds(int64_t lexer, int64_t action_id); // the lookahead of a conditional action
+```
+
+It never reads a codepoint it doesn't need.
+
 Automata don't handle EOF or other boundaries, because it is zero width (can stack multiple times but still consumes 0 input).

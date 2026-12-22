@@ -106,6 +106,8 @@ Units run in order.
 - A user hook with `%effect` returns a bitset of its declared effects. Selected
   effects run in declaration order; 0 is a no-op; an undeclared bit is fatal.
   A hook without `%effect` has its return value ignored.
+- The user defines hook `.is_type` as `int32_t <prefix>_hook_is_type(void* user, <Prefix>Span span)`: `user` is the
+  pointer given to `<prefix>_parse`, `span` the match. Hook predicates have the same form.
 - An empty action is valid: consume input and commit progress without emitting
   a term or running a hook.
 - Greedy match: run the DFA until it cannot move, then take the last accepting
@@ -162,14 +164,53 @@ controls whether `.begin` also attaches a new LL(1) parser instance.
 - `.begin` of a scope with a parser calls `ll_begin` ([ll](ll.md)): the parent
   gets one scope term and is suspended until `.end` calls `ll_end`.
 - `.begin` / `.end` of a scope without a parser only move the scope stack.
-- The scope's `eof_action`, if any, fires at end of input.
+- The scope's `eof_action`, if any, fires at end of input. The scope then ends, with or without `.end`.
 
 ## Output contract
 
 Each scope yields one DFA and an EOF action id; actions with a lookahead are
-conditional in [aut](aut.md). The action table above is emitted alongside it. Term
-ids are the `action_unit_id` contract; `TOK_*` / `HOOK_*` constants belong to
-codegen, not VPA.
+conditional in [aut](aut.md). Term ids are the `action_unit_id` contract;
+`TOK_*` / `HOOK_*` constants belong to codegen, not VPA.
+
+`src/vpa_gen.c` turns them into MIR functions, the action table included ([codegen](codegen.md)):
+
+```c
+typedef struct {
+  MIR_item_t scan; // int64_t lex_scan(int64_t lexer, int64_t scope_id): the action of the longest match, 0 = none
+  MIR_item_t look; // int64_t lex_look(int64_t lexer, int64_t action_id): does its lookahead hold
+  MIR_item_t act;  // void lex_act(int64_t lexer, int64_t action_id)
+  MIR_item_t eof;  // int64_t lex_eof(int64_t lexer, int64_t scope_id): 0 = none
+} VpaFuncs;
+
+VpaFuncs vpa_gen(MIR_context_t ctx, VpaGenInput* input);
+```
+
+## Runtime
+
+`src/lexer.c` drives them, and the parser. All state is in one struct: no recursion, no globals.
+
+```c
+typedef enum {
+  LEX_SKIPPED,  // nothing matches, or .fail
+  LEX_UNCLOSED, // the scope does not accept the end of input
+} LexErrorKind;
+
+typedef struct {
+  LexErrorKind kind;
+  int32_t scope_id;
+  Span span;
+} LexError;
+typedef LexError* LexErrors;
+
+typedef struct {
+  // scan, look, act, eof: as above
+  int32_t (*hook)(void* user, int32_t hook_id, Span span); // calls the user's hooks
+  int32_t main_scope_id;
+} LexCode;
+
+// `text` is a ustr. Errors are added to `errors`.
+void lex_run(const LexCode* code, const char* text, LlParser* parser, LexErrors* errors, void* user);
+```
 
 ## Errors
 

@@ -17,6 +17,7 @@ typedef struct {
 
 typedef struct LlParser LlParser;
 
+// Without a tree, only errors are reported.
 LlParser* ll_new(const LlCode* code, Tree* tree, LlParseErrors* errors);
 void ll_del(LlParser* p);
 
@@ -34,5 +35,6 @@ void ll_end(LlParser* p, Span closing);
 
 int64_t ll_push(int64_t parser, int64_t symbol_size); // returns int32_t*: the new symbols, the last one comes first
 void ll_enter(int64_t parser, int64_t choice_bytesize);
+void ll_open(int64_t parser, int64_t choice_bytesize); // the same for a scope
 void ll_choose(int64_t parser, int64_t bit_offset, int64_t choice);
 void ll_drop(int64_t parser); // the current scope is `sorry`

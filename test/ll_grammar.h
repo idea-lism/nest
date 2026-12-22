@@ -139,7 +139,7 @@ static char* _random_units(uint32_t* seed, char* p, bool allow_group) {
 }
 
 // Each rule mostly calls the next one, so that few are unreachable. S is a scope: a single term to the others.
-static void _random_grammar(uint32_t* seed, char* p) {
+[[maybe_unused]] static void _random_grammar(uint32_t* seed, char* p) {
   const char* heads[] = {"M!=", "A=", "B=", "S!="};
   for (int32_t i = 0; i < 4; i++) {
     p += sprintf(p, "%s", heads[i]);

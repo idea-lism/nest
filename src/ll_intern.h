@@ -1,6 +1,7 @@
 #pragma once
 
 #include "bitset.h"
+#include "darray.h"
 #include "ll.h"
 
 // The prediction table: built by ll.c, turned into code by ll_gen.c.
@@ -32,6 +33,15 @@ typedef struct {
   LlProductions productions;
 } LlRow;
 typedef LlRow* LlRows;
+
+// Bits for the branch number of a [ ... ] group, in the tree.
+static inline int32_t ll_group_bitsize(LlUnit* group) {
+  int32_t bitsize = 0;
+  for (size_t last = darray_size(group->branches) - 1; last; last >>= 1) {
+    bitsize++;
+  }
+  return bitsize;
+}
 
 struct LlTable {
   LlRows rows;

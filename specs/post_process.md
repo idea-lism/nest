@@ -43,7 +43,7 @@ foo = a [
 ]
 ```
 
-Tags become C identifiers in the generated header, so they must be valid identifiers and not C keywords.
+Tags become C identifiers in the generated header, so they must be valid identifiers and not C keywords (`src/c_keyword.c`).
 
 ### ll: FIRST/FOLLOW conflicts
 
@@ -74,6 +74,8 @@ For each rule, compute nullable, FIRST and FOLLOW.
 - Inside `{ ... }`, after macro expansion, at most one `re` / `re_str` / `re_frag_id` may be empty.
   - An empty branch is a fallback action; the following action must be `.end` or `.fail`.
 - After macro expansion, a scope has at most 64 lines with a lookahead (`AUT_MAX_CONDITIONALS`). Plain lines are not limited.
+- A `b` (binary) regexp is an error for now: a scope is one automaton over codepoints.
+- Actions on a scope call are an error, e.g. `foo @x` inside a scope: only the called scope's own actions run.
 - Report scopes unreachable from `main`.
 
 ### ll rule validity
@@ -84,6 +86,7 @@ For each rule, compute nullable, FIRST and FOLLOW.
 - No repeated rule names.
 - A rule `= sorry` must match a scope.
 - A rule's choices must fit in 32 bits ([tree](tree.md)); report the rule and its bit count.
+- Token and rule names become struct fields, so they must not be C keywords either. `@char : plain_char` is still an error: rename the token.
 
 ### vpa & ll
 

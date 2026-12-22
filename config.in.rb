@@ -44,6 +44,18 @@ exe "test_symtab",
 exe "test_aut",
   srcs: %w[test/test_aut.c src/bitset.c src/darray.c src/xmalloc.c]
 
+exe "test_aut_gen",
+  srcs: %w[test/test_aut_gen.c src/aut_gen.c src/aut.c src/re.c src/re_ir.c src/codegen.c src/bitset.c src/darray.c src/xmalloc.c],
+  deps: %w[ustr mir]
+
+exe "test_vpa_gen",
+  srcs: %w[test/test_vpa_gen.c src/vpa_gen.c src/lexer.c src/aut_gen.c src/aut.c src/re.c src/re_ir.c src/symtab.c src/codegen.c src/bitset.c src/darray.c src/xmalloc.c],
+  deps: %w[ustr mir]
+
+exe "test_lexer",
+  srcs: %w[test/test_lexer.c src/lexer.c src/vpa_gen.c src/ll_parser.c src/tree.c src/ll.c src/ll_gen.c src/aut_gen.c src/aut.c src/re.c src/re_ir.c src/symtab.c src/codegen.c src/bitset.c src/darray.c src/xmalloc.c],
+  deps: %w[ustr mir]
+
 exe "test_re",
   srcs: %w[test/test_re.c src/re.c src/aut.c src/bitset.c src/darray.c src/xmalloc.c],
   deps: %w[ustr]
@@ -52,6 +64,9 @@ exe "test_re_ir",
   srcs: %w[test/test_re_ir.c src/re.c src/re_ir.c src/aut.c src/bitset.c src/darray.c src/xmalloc.c],
   deps: %w[ustr]
 
+exe "test_c_keyword",
+  srcs: %w[test/test_c_keyword.c src/c_keyword.c]
+
 exe "test_ll",
   srcs: %w[test/test_ll.c src/bitset.c src/darray.c src/xmalloc.c]
 
@@ -59,8 +74,12 @@ exe "test_ll_parser",
   srcs: %w[test/test_ll_parser.c src/tree.c src/ll.c src/ll_gen.c src/codegen.c src/bitset.c src/darray.c src/xmalloc.c],
   deps: %w[mir]
 
+exe "test_tree_gen",
+  srcs: %w[test/test_tree_gen.c src/tree_gen.c src/symtab.c src/ll_parser.c src/tree.c src/ll.c src/ll_gen.c src/codegen.c src/bitset.c src/darray.c src/xmalloc.c],
+  deps: %w[mir]
+
 exe "test_codegen",
-  srcs: %w[test/test_codegen.c src/codegen.c],
+  srcs: %w[test/test_codegen.c src/codegen.c src/darray.c src/xmalloc.c],
   deps: %w[mir]
 
 debug    cflags: "-O0 -g -fsanitize=address -fsanitize=undefined -DXMALLOC_TRACE"

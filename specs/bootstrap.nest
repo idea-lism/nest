@@ -12,7 +12,7 @@
 
 # declare a custom decision hook that can yield a bitset of the decisions (in declaration order)
 # if the custom hook returns 0, that will be no-op
-%effect .str_check_end = @char | .end
+%effect .str_check_end = @plain_char | .end
 
 # when used in editor, scopes are auto-foldable and can be selected with text object commands
 main = {
@@ -144,7 +144,7 @@ charclass = /\[\^?/ .set_cc_kind .begin {
   /\]/ .end
   /-/ @range_sep
   *escapes
-  /[^\/]/ @char # a literal slash is written \/
+  /[^\/]/ @plain_char # a literal slash is written \/
 }
 
 *escapes = {
@@ -155,7 +155,7 @@ charclass = /\[\^?/ .set_cc_kind .begin {
 
 *chars = {
   *escapes
-  /./ @char
+  /./ @plain_char
 }
 
 re_str = /["']/ .set_quote .begin {
@@ -273,7 +273,7 @@ re_unit = [
   @re_digit_class
   @re_hex_class
   @re_ref
-  @char : plain_char
+  @plain_char
   @codepoint
   @c_escape
   @plain_escape
@@ -290,13 +290,13 @@ charclass_char = [
   @codepoint
   @c_escape
   @plain_escape
-  @char : plain_char
+  @plain_char
 ]
 
 re_str = str_char*
 
 str_char = [
-  @char : plain_char
+  @plain_char
   @codepoint
   @c_escape
   @plain_escape

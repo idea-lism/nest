@@ -1,16 +1,10 @@
 #include "ll_gen.h"
+#include "codegen.h"
 #include "darray.h"
 #include "ll_intern.h"
 #include "ll_parser.h"
 
 #include <stdlib.h>
-
-// Values up to `last` (and above the previous range) go to `target`.
-typedef struct {
-  int32_t last;
-  MIR_label_t target;
-} Range;
-typedef Range* Ranges;
 
 typedef struct {
   MIR_item_t proto;
@@ -27,6 +21,7 @@ typedef struct {
   MIR_reg_t symbols; // what ll_push returns
   Callee push;
   Callee enter;
+  Callee open;
   Callee choose;
   Callee drop;
 } Gen;
@@ -41,20 +36,6 @@ static Callee _callee(MIR_context_t ctx, const char* name, const char* proto_nam
   return (Callee){MIR_new_proto_arr(ctx, proto_name, ret_size, &ret, arg_size, args), MIR_new_import(ctx, name)};
 }
 
-// Binary search over ranges[from..to].
-static void _dispatch(Gen* g, MIR_op_t value, Ranges ranges, size_t from, size_t to) {
-  if (from == to) {
-    _emit(g, MIR_new_insn(g->ctx, MIR_JMP, MIR_new_label_op(g->ctx, ranges[from].target)));
-    return;
-  }
-  size_t mid = (from + to) / 2;
-  MIR_label_t low = MIR_new_label(g->ctx);
-  _emit(g, MIR_new_insn(g->ctx, MIR_BLE, MIR_new_label_op(g->ctx, low), value, _int(g, ranges[mid].last)));
-  _dispatch(g, value, ranges, mid + 1, to);
-  _emit(g, low);
-  _dispatch(g, value, ranges, from, mid);
-}
-
 static void _production(Gen* g, LlRow* row, LlProduction* production, bool is_scope) {
   MIR_context_t ctx = g->ctx;
   if (production->choice) {
@@ -62,8 +43,9 @@ static void _production(Gen* g, LlRow* row, LlProduction* production, bool is_sc
                                g->parser, _int(g, row->choice_offset), _int(g, production->choice)));
   }
   if (production->is_node) {
-    _emit(g, MIR_new_call_insn(ctx, 4, MIR_new_ref_op(ctx, g->enter.proto), MIR_new_ref_op(ctx, g->enter.import),
-                               g->parser, _int(g, (row->choice_bitsize + 7) / 8)));
+    Callee enter = is_scope ? g->open : g->enter;
+    _emit(g, MIR_new_call_insn(ctx, 4, MIR_new_ref_op(ctx, enter.proto), MIR_new_ref_op(ctx, enter.import), g->parser,
+                               _int(g, (row->choice_bitsize + 7) / 8)));
   }
   size_t symbol_size = darray_size(production->symbols);
   size_t leave_size = production->is_node && !is_scope; // ll_end closes scopes
@@ -94,7 +76,7 @@ static void _row(Gen* g, LlRow* row, int32_t term_size, bool is_scope) {
     targets[i] = MIR_new_label(g->ctx);
   }
   if (production_size > 1) {
-    Ranges ranges = darray_new(sizeof(Range), 0);
+    CodegenRanges ranges = darray_new(sizeof(CodegenRange), 0);
     for (int32_t term_id = 0; term_id < term_size; term_id++) {
       size_t i = 0;
       while (i + 1 < production_size && !bitset_contains(row->productions[i].predict, (uint32_t)term_id)) {
@@ -104,10 +86,10 @@ static void _row(Gen* g, LlRow* row, int32_t term_size, bool is_scope) {
       if (range_size && ranges[range_size - 1].target == targets[i]) {
         ranges[range_size - 1].last = term_id;
       } else {
-        darray_push(ranges, ((Range){term_id, targets[i]}));
+        darray_push(ranges, ((CodegenRange){term_id, targets[i]}));
       }
     }
-    _dispatch(g, g->term_id, ranges, 0, darray_size(ranges) - 1);
+    codegen_branch(g->ctx, g->func, g->term_id, ranges);
     darray_del(ranges);
   }
   for (size_t i = 0; i < production_size; i++) {
@@ -118,7 +100,9 @@ static void _row(Gen* g, LlRow* row, int32_t term_size, bool is_scope) {
   darray_del(targets);
 }
 
-static int _compare_ranges(const void* a, const void* b) { return ((const Range*)a)->last - ((const Range*)b)->last; }
+static int _compare_ranges(const void* a, const void* b) {
+  return ((const CodegenRange*)a)->last - ((const CodegenRange*)b)->last;
+}
 
 static int32_t _term_size(LlTable* t) {
   int32_t term_size = 1;
@@ -139,6 +123,7 @@ MIR_item_t ll_gen(MIR_context_t ctx, LlTable* table, Bitset* literals) {
       .literals = literals,
       .push = _callee(ctx, "ll_push", "p_ll_push", 1, 2),
       .enter = _callee(ctx, "ll_enter", "p_ll_enter", 0, 2),
+      .open = _callee(ctx, "ll_open", "p_ll_open", 0, 2),
       .choose = _callee(ctx, "ll_choose", "p_ll_choose", 0, 3),
       .drop = _callee(ctx, "ll_drop", "p_ll_drop", 0, 1),
   };
@@ -152,18 +137,18 @@ MIR_item_t ll_gen(MIR_context_t ctx, LlTable* table, Bitset* literals) {
 
   // A scope's rule is expanded by scope id, any other row by its symbol.
   size_t row_size = darray_size(table->rows);
-  Ranges ranges = darray_new(sizeof(Range), row_size);
+  CodegenRanges ranges = darray_new(sizeof(CodegenRange), row_size);
   for (size_t i = 0; i < row_size; i++) {
-    ranges[i] = (Range){-(int32_t)i - 1, MIR_new_label(ctx)};
+    ranges[i] = (CodegenRange){-(int32_t)i - 1, MIR_new_label(ctx)};
   }
   for (size_t scope_id = 1; scope_id < darray_size(table->scope_rows); scope_id++) {
     if (table->scope_rows[scope_id]) {
       ranges[-table->scope_rows[scope_id] - 1].last = (int32_t)scope_id;
     }
   }
-  Ranges sorted = darray_concat(darray_new(sizeof(Range), 0), ranges);
-  qsort(sorted, row_size, sizeof(Range), _compare_ranges);
-  _dispatch(&g, g.symbol, sorted, 0, row_size - 1);
+  CodegenRanges sorted = darray_concat(darray_new(sizeof(CodegenRange), 0), ranges);
+  qsort(sorted, row_size, sizeof(CodegenRange), _compare_ranges);
+  codegen_branch(ctx, g.func, g.symbol, sorted);
 
   int32_t term_size = _term_size(table);
   for (size_t i = 0; i < row_size; i++) {
@@ -174,8 +159,8 @@ MIR_item_t ll_gen(MIR_context_t ctx, LlTable* table, Bitset* literals) {
       continue;
     }
     // sorry
-    _emit(&g, MIR_new_call_insn(ctx, 4, MIR_new_ref_op(ctx, g.enter.proto), MIR_new_ref_op(ctx, g.enter.import),
-                                g.parser, _int(&g, 0)));
+    _emit(&g, MIR_new_call_insn(ctx, 4, MIR_new_ref_op(ctx, g.open.proto), MIR_new_ref_op(ctx, g.open.import), g.parser,
+                                _int(&g, 0)));
     _emit(&g,
           MIR_new_call_insn(ctx, 3, MIR_new_ref_op(ctx, g.drop.proto), MIR_new_ref_op(ctx, g.drop.import), g.parser));
     _emit(&g, MIR_new_ret_insn(ctx, 0));

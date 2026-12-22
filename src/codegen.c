@@ -1,4 +1,5 @@
 #include "codegen.h"
+#include "darray.h"
 
 #include <mir2c/mir2c.h>
 
@@ -12,4 +13,23 @@ void codegen_write_c(MIR_context_t ctx, MIR_module_t module, const char* runtime
   }
   fputs(runtime, out);
   MIR_module2c(ctx, out, module);
+}
+
+// Over ranges[from..to].
+static void _branch(MIR_context_t ctx, MIR_item_t func, MIR_op_t value, CodegenRanges ranges, size_t from, size_t to) {
+  if (from == to) {
+    MIR_append_insn(ctx, func, MIR_new_insn(ctx, MIR_JMP, MIR_new_label_op(ctx, ranges[from].target)));
+    return;
+  }
+  size_t mid = (from + to) / 2;
+  MIR_label_t low = MIR_new_label(ctx);
+  MIR_append_insn(ctx, func,
+                  MIR_new_insn(ctx, MIR_BLE, MIR_new_label_op(ctx, low), value, MIR_new_int_op(ctx, ranges[mid].last)));
+  _branch(ctx, func, value, ranges, mid + 1, to);
+  MIR_append_insn(ctx, func, low);
+  _branch(ctx, func, value, ranges, from, mid);
+}
+
+void codegen_branch(MIR_context_t ctx, MIR_item_t func, MIR_op_t value, CodegenRanges ranges) {
+  _branch(ctx, func, value, ranges, 0, darray_size(ranges) - 1);
 }

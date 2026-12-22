@@ -93,6 +93,7 @@ typedef struct {
 } LlCode;
 typedef struct LlParser LlParser;
 
+// Without a tree, only errors are reported.
 LlParser* ll_new(const LlCode* code, Tree* tree, LlParseErrors* errors);
 void ll_del(LlParser* p);
 
@@ -114,7 +115,7 @@ void ll_end(LlParser* p, Span closing);
 
 At most one error per scope: report it, drop the scope's remaining tokens. Child scopes are still parsed, to report their errors.
 
-The first lexer or parse error discards the [tree](tree.md) and stops writing it.
+The scope is failed in the [tree](tree.md), the enclosing one goes on.
 
 A `sorry` scope drops its tokens the same way, without the error.
 

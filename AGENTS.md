@@ -28,14 +28,20 @@ nest/
 ├── src/
 │   ├── codegen.c / codegen.h # MIR module + runtime source -> one C file
 │   ├── aut.c / aut.h         # NFA->DFA builder: transitions, epsilon, actions, determinize, minimize
+│   ├── aut_intern.h          # the automaton, shared by aut.c and aut_gen.c
+│   ├── aut_gen.c / .h        # DFA -> MIR scanner function
 │   ├── re.c / re.h           # regex builder on aut: ranges, groups, forks, actions; ReLex line-pattern compiler
 │   ├── re_ir.c / re_ir.h     # flat regex IR: emit, clone, validate, execute into Re
 │   ├── ll.c / ll.h           # LL(1) analysis: rules -> prediction table, grammar errors
 │   ├── ll_intern.h           # prediction table, shared by ll.c and ll_gen.c
 │   ├── ll_gen.c / ll_gen.h   # prediction table -> MIR function ll_expand
 │   ├── ll_parser.c / .h      # runtime LL(1) parser: terms in, tree and errors out
-│   ├── tree.c / tree.h       # runtime parse tree writer
-│   ├── vpa.h                 # VPA/scoped-lexer data types; generator pending rewrite
+│   ├── tree.c / tree.h       # runtime parse tree writer: immutable pieces, one per scope
+│   ├── tree_gen.c / .h       # rules -> C structs and getters for the parse tree
+│   ├── vpa.h                 # VPA/scoped-lexer data types
+│   ├── vpa_gen.c / .h        # scopes -> MIR: scanners, lookahead, actions
+│   ├── lexer.c / .h          # runtime lexer: scope stack, errors, feeds the parser
+│   ├── c_keyword.c / .h      # C keywords, forbidden as tag, token and rule names
 │   ├── bitset.c / bitset.h   # bitset for DFA state sets
 │   ├── darray.c / darray.h   # fat-pointer dynamic array
 │   ├── symtab.c / symtab.h   # flat-buffer string interning
@@ -51,12 +57,21 @@ nest/
 ├── test/
 │   ├── bench_ustr.c          # ustr throughput benchmark
 │   ├── test_aut.c            # MIN-RULE, conditionals, empty match, minimization, NFA fuzz
+│   ├── test_aut_gen.c        # random regexps through the JIT and as C vs a matcher on the regexp tree
+│   ├── aut_gen_runtime.h     # runtime for test_aut_gen
+│   ├── test_vpa_gen.c        # each vpa.md rule by hand; random scopes vs a reference lexer; same module as C
+│   ├── vpa_gen_runtime.h     # records what the lexer does, instead of parsing
+│   ├── vpa_grammar.h         # test helper: scopes from strings, compiled with the JIT
+│   ├── test_lexer.c          # text -> lexer -> parser -> tree
 │   ├── test_bitset.c         # bitset set operations
+│   ├── test_c_keyword.c      # keywords and near misses
 │   ├── test_codegen.c        # one MIR module, JIT and as compiled C
 │   ├── codegen_runtime.h     # runtime for test_codegen
 │   ├── test_ll.c             # each grammar error; random grammars vs PEG matcher and graph-search FIRST/FOLLOW
 │   ├── test_ll_parser.c      # random sentences through the JIT vs an independent tree decoder; same module as C
 │   ├── ll_grammar.h          # test helper: grammars from strings, random grammars, PEG matcher
+│   ├── ll_sentence.h         # test helper: grammar -> JIT, random sentences with their expected tree
+│   ├── test_tree_gen.c       # spec example; random grammars walked with the compiled getters
 │   ├── test_re.c             # ReRange add/merge/negate/ignore-case
 │   ├── test_re_ir.c          # ReIr emit/clone/literal build/validate
 │   ├── test_symtab.c         # intern/find/get/count
@@ -80,9 +95,9 @@ nest/
 │   ├── xmalloc.md            # live: allocator and leak tracing
 │   ├── parse.md              # scoped LL(1) parser design; no implementation yet
 │   ├── ll.md                 # live: LL(1) analysis, generated code, runtime parser
-│   ├── tree.md               # parse tree layout (live) and access API (no implementation yet)
+│   ├── tree.md               # live: parse tree layout and access API
 │   ├── post_process.md       # LL(1) post-process passes; no implementation yet
-│   ├── vpa.md                # live: VPA types, semantics, token feed; no implementation yet
+│   ├── vpa.md                # live: VPA types, semantics, generated code, runtime lexer
 │   ├── bootstrap.nest        # grammar reference, LL(1) syntax
 │   ├── building.md           # build conventions
 │   ├── cli.md                # `nest` CLI; no implementation yet

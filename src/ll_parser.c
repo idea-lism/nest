@@ -6,6 +6,7 @@ typedef struct {
   int32_t scope_id;
   size_t base;      // symbols below belong to the enclosing scopes
   bool is_dropping; // after an error, or `sorry`
+  bool has_failed;
 } OpenScope;
 typedef OpenScope* OpenScopes;
 
@@ -61,11 +62,23 @@ int64_t ll_push(int64_t parser, int64_t symbol_size) {
 
 void ll_enter(int64_t parser, int64_t choice_bytesize) {
   LlParser* p = (LlParser*)parser;
-  tree_enter(p->tree, p->next_start, (uint32_t)choice_bytesize);
+  if (p->tree) {
+    tree_enter(p->tree, p->next_start, (uint32_t)choice_bytesize);
+  }
+}
+
+void ll_open(int64_t parser, int64_t choice_bytesize) {
+  LlParser* p = (LlParser*)parser;
+  if (p->tree) {
+    tree_open(p->tree, p->next_start, (uint32_t)choice_bytesize);
+  }
 }
 
 void ll_choose(int64_t parser, int64_t bit_offset, int64_t choice) {
-  tree_choose(((LlParser*)parser)->tree, (uint32_t)bit_offset, (uint32_t)choice);
+  LlParser* p = (LlParser*)parser;
+  if (p->tree) {
+    tree_choose(p->tree, (uint32_t)bit_offset, (uint32_t)choice);
+  }
 }
 
 void ll_drop(int64_t parser) { _scope((LlParser*)parser)->is_dropping = true; }
@@ -95,10 +108,10 @@ static int32_t _next_symbol(LlParser* p, int32_t term_id) {
     if (symbol > 0) {
       return symbol;
     }
-    if (symbol == LL_LEAVE) {
-      tree_leave(p->tree, p->end);
-    } else {
+    if (symbol != LL_LEAVE) {
       p->code->expand((int64_t)p, symbol, term_id);
+    } else if (p->tree) {
+      tree_leave(p->tree, p->end);
     }
   }
   return 0;
@@ -119,14 +132,14 @@ static int32_t _match(LlParser* p, int32_t term_id, Span span) {
   LlParseError error = {.scope_id = scope->scope_id, .term_id = term_id, .span = span};
   darray_push(*p->errors, error);
   _restore(p);
-  tree_fail(p->tree);
   scope->is_dropping = true;
+  scope->has_failed = true;
   return 0;
 }
 
 int32_t* ll_expected(LlParser* p) {
   Tree* tree = p->tree;
-  p->tree = &(Tree){0}; // only try the terms
+  p->tree = NULL; // only try the terms
   int32_t* expected = darray_new(sizeof(int32_t), 0);
   for (int32_t term_id = 0; term_id < p->code->term_size; term_id++) {
     if ((_next_symbol(p, term_id) & ~LL_NOT_STORED) == term_id) {
@@ -151,18 +164,20 @@ void ll_begin(LlParser* p, int32_t scope_id, Span leader) {
 
 void ll_feed(LlParser* p, int32_t token_id, Span span) {
   int32_t symbol = _match(p, token_id, span);
-  if (symbol && !(symbol & LL_NOT_STORED)) {
+  if (p->tree && symbol && !(symbol & LL_NOT_STORED)) {
     tree_token(p->tree, span);
   }
 }
 
 void ll_end(LlParser* p, Span closing) {
   _match(p, 0, closing);
-  if (_scope(p)->is_dropping) {
-    tree_drop_children(p->tree);
-  }
   p->end = closing.end;
-  tree_leave(p->tree, p->end);
+  if (p->tree) {
+    if (_scope(p)->is_dropping) {
+      tree_drop(p->tree);
+    }
+    tree_close(p->tree, p->end, _scope(p)->has_failed);
+  }
   p->symbol_size = _scope(p)->base;
   p->scopes = darray_grow(p->scopes, darray_size(p->scopes) - 1);
 }

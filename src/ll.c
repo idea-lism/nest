@@ -48,9 +48,7 @@ static LlSymbol _lower_group(LlTable* t, int32_t rule_id, LlUnit* unit) {
   LlSymbol group = _add_row(t, rule_id, unit->source_line, unit->source_col);
   LlRow* rule = _row(t, -rule_id);
   _row(t, group)->choice_offset = rule->choice_bitsize;
-  for (size_t last = darray_size(unit->branches) - 1; last; last >>= 1) {
-    rule->choice_bitsize++;
-  }
+  rule->choice_bitsize += ll_group_bitsize(unit);
   for (size_t i = 0; i < darray_size(unit->branches); i++) {
     LlSymbols symbols = _lower_units(t, rule_id, unit->branches[i].units);
     _add_production(t, group, symbols)->choice = (int32_t)i;

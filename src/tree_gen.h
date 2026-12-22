@@ -1,0 +1,11 @@
+#pragma once
+
+#include "bitset.h"
+#include "ll.h"
+#include "symtab.h"
+
+#include <stdio.h>
+
+// Write the structs and getters of specs/tree.md. Names come from the symtabs that assigned the ids.
+// `literals`: ids of the tokens written as "..." in the grammar.
+void tree_gen(LlRules rules, Symtab* tokens, Symtab* tags, Bitset* literals, const char* prefix, FILE* out);

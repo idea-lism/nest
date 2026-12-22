@@ -71,7 +71,7 @@ Accept: every built module has a spec that names its invariants; impl unchanged.
 #### P2 — New backend specs `[!]` (needs design decisions, see below)
 Write, from the target design, not from old code:
 - `vpa.md` — done.
-- `codegen.md` — generated functions and MIR → C drafted. Runtime interface, error reporting still open.
+- `codegen.md` — generated functions and MIR → C drafted. Runtime interface settled in `vpa.md`, `ll.md`, `tree.md`.
 - `ll.md` — interface drafted. FIRST/FOLLOW analysis, conflict = compile error, parse program / token streaming, recovery.
 - `tree.md` — drafted.
 - `cli.md`, `example_test.md` — done.
@@ -84,13 +84,15 @@ Accept: spec set complete; a reader can implement the backend from specs alone; 
 
 ### Stage 3 — Re-implement
 
-#### P3 — Lexer codegen `[!]` (blocked: P2 `codegen.md`)
+#### P3 — Lexer codegen `[~]`
+Done: `aut_gen.c` (one DFA → MIR scanner), `vpa_gen.c` (scopes, actions), `lexer.c` (runtime). Next: `nest l`; `calc_edit` ([tree](specs/tree.md)).
+
 `vpa_gen`: scoped regex → NFA → DFA → minimize → MIR, run with MIR's JIT. Implement `nest l`.
 
 Accept: `nest l` on calc/json token definitions prints the expected token list; differential test vs a reference matcher.
 
 #### P4 — LL(1) parser `[~]`
-Done: `ll.c` (table, grammar errors), `ll_gen.c` (MIR), `ll_parser.c` and `tree.c` (runtime). Next: tree getters.
+Done: `ll.c` (table, grammar errors), `ll_gen.c` (MIR), `ll_parser.c` and `tree.c` (runtime), `tree_gen.c` (getters).
 
 FIRST/FOLLOW with conflict errors carrying rule/line; prediction emitted as MIR; runtime parses the token stream. Implement `nest c`.
 

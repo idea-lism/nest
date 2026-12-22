@@ -38,7 +38,7 @@ Single self-contained header. Including it gives the declarations and the [tree]
 
 - the runtime.
 - the grammar's lexer and parser, as C translated from MIR.
-- `int32_t <prefix>_next_cp(void* userdata)`: userdata points to a struct holding a `UstrIter`; returns the next codepoint via `ustr_iter_next`, or EOF.
+- the input is the whole text as a `ustr`, no read callback.
 - `tok_name()`: maps every `TOK_*` id to its lowercase name.
 - `main(argc, argv)`, only with `<PREFIX>_MAIN` defined, for tests: reads file `argv[1]` with `ustr_from_file`, runs `<prefix>_parse()`, prints errors, token list, and AST in the [example test](example_test.md) format.
 
