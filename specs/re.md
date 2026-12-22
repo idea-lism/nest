@@ -53,7 +53,7 @@ void re_append_group_h(ReRange* range);   // \h
 void re_append_group_dot(ReRange* range); // .
 
 int32_t re_c_escape(char symbol);                  // \\[bfnrtv] -> codepoint, -1 if unknown
-int32_t re_hex_to_codepoint(const char* h, size_t size);
+int32_t re_hex_to_codepoint(const char* h, size_t size); // -1 above 10FFFF
 
 // --- Simple pattern compiler (one regexp per line) ---
 

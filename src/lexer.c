@@ -105,7 +105,12 @@ static void _reuse(Lexer* l, const TreePiece* piece, uint32_t piece_at) {
 }
 
 static void _open(Lexer* l, int32_t scope_id, bool has_parser) {
-  LexScope scope = {.scope_id = scope_id, .has_parser = has_parser, .body_at = l->end.byte_index};
+  LexScope scope = {
+      .scope_id = scope_id,
+      .has_parser = has_parser,
+      .body_at = l->end.byte_index,
+      .read_end = l->end.cp_index,
+  };
   darray_push(l->scopes, scope);
 }
 
@@ -147,7 +152,7 @@ void lex_end(int64_t lexer, int64_t is_last) {
   if (scope.has_parser) {
     TreeScope* piece = tree_scope(l->tree);
     piece->body_bytesize = l->end.byte_index - scope.body_at;
-    piece->over = scope.read_end > l->end.cp_index ? scope.read_end - l->end.cp_index : 0;
+    piece->over = scope.read_end - l->end.cp_index;
     piece->end_state = _save(l);
     piece->is_reusable = is_last;
     ll_end(l->parser, _match(l));
@@ -187,23 +192,23 @@ static void _skip(Lexer* l, int32_t scope_id) {
 
 static void _step(Lexer* l) {
   int64_t lexer = (int64_t)l;
-  size_t depth = darray_size(l->scopes);
   int32_t scope_id = _scope(l)->scope_id;
   bool is_eof = _is_eof(l->end);
-  int64_t eof_action = is_eof ? l->code->eof(lexer, scope_id) : 0;
   l->start = l->end.cp_index;
   l->next = l->end;
-  int64_t action_id = eof_action ? eof_action : l->code->scan(lexer, scope_id);
+  int64_t action_id = is_eof ? l->code->eof(lexer, scope_id) : 0;
+  if (!action_id) {
+    action_id = l->code->scan(lexer, scope_id);
+  }
   _note_read(l);
   l->has_failed = !action_id;
   if (action_id) {
     l->code->act(lexer, action_id);
   }
   if (!l->has_failed) {
-    if (eof_action && darray_size(l->scopes) == depth) {
-      lex_end(lexer, true); // there is nothing left, even without .end
-    }
-  } else if (is_eof) {
+    return;
+  }
+  if (is_eof) {
     tree_error(l->tree, (TreeError){.kind = TREE_UNCLOSED, .scope_id = scope_id, .span = _match(l)});
     lex_end(lexer, true);
   } else {

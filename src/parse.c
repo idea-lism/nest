@@ -102,8 +102,6 @@ static bool _is_eof(Parser* p) { return p->it.byte_index == p->it.bytesize; }
 
 static bool _starts_with(const char* s, const char* prefix) { return strncmp(s, prefix, strlen(prefix)) == 0; }
 
-static bool _is_id_start(char c) { return islower((uint8_t)c) || c == '_'; }
-
 static int32_t _name_size(const char* s) {
   int32_t size = 0;
   while (isalnum((uint8_t)s[size]) || s[size] == '_') {
@@ -111,6 +109,14 @@ static int32_t _name_size(const char* s) {
   }
   return size;
 }
+
+static bool _is_word(const char* s, const char* word) {
+  return _starts_with(s, word) && _name_size(s) == (int32_t)strlen(word);
+}
+
+static bool _is_one_of(char c, const char* chars) { return c && strchr(chars, c); }
+
+static bool _is_id_start(char c) { return islower((uint8_t)c) || c == '_'; }
 
 static int32_t _hex_size(const char* s) { return (int32_t)strspn(s, "0123456789abcdefABCDEF"); }
 
@@ -195,10 +201,15 @@ static void _lex_main(Parser* p) {
   }
 }
 
-// b, i, bi or ib in front of a regexp, -1 if this is none
-static int32_t _re_mode_size(const char* s) {
-  int32_t size = (int32_t)strspn(s, "bi");
-  return s[size] == '/' && (size < 2 || (size == 2 && s[0] != s[1])) ? size : -1;
+// Size of the regexp leader, 0 if this is none
+static int32_t _re_leader_size(const char* s) {
+  static const char* const leaders[] = {"/", "b/", "i/", "bi/", "ib/"};
+  for (size_t i = 0; i < sizeof(leaders) / sizeof(leaders[0]); i++) {
+    if (_starts_with(s, leaders[i])) {
+      return (int32_t)strlen(leaders[i]);
+    }
+  }
+  return 0;
 }
 
 // `[[vpa]]`, scopes and literal scopes
@@ -207,19 +218,17 @@ static void _lex_vpa(Parser* p) {
     return;
   }
   const char* s = _rest(p);
-  int32_t mode_size = _re_mode_size(s);
-  if (mode_size >= 0) {
-    p->ignore_case = memchr(s, 'i', (size_t)mode_size);
-    if (memchr(s, 'b', (size_t)mode_size)) {
+  int32_t leader_size = _re_leader_size(s);
+  if (leader_size) {
+    p->ignore_case = memchr(s, 'i', (size_t)leader_size);
+    _token(p, T_RE, leader_size);
+    if (memchr(s, 'b', (size_t)leader_size)) {
       _fail(p, "binary regexps are not supported yet");
-      return;
     }
-    _token(p, T_RE, mode_size + 1);
   } else if (_is_id_start(*s)) {
     _name_token(p, T_ID, 0, _name_size(s));
   } else if (isupper((uint8_t)*s)) {
-    int32_t size = _name_size(s);
-    _name_token(p, size == 3 && _starts_with(s, "EOF") ? T_EOF : T_FRAG_ID, 0, size);
+    _name_token(p, _is_word(s, "EOF") ? T_EOF : T_FRAG_ID, 0, _name_size(s));
   } else if (*s == '*' && _is_id_start(s[1])) {
     _name_token(p, T_MODULE_ID, 0, 1 + _name_size(s + 1));
   } else if (*s == '.' && _is_id_start(s[1])) {
@@ -242,7 +251,7 @@ static void _lex_vpa(Parser* p) {
     _token(p, T_END, 1);
   } else if (p->scope == IN_VPA && _starts_with(s, "[[ll]]")) {
     _token(p, T_END, 0);
-  } else if (*s && strchr("=|&!", *s)) {
+  } else if (_is_one_of(*s, "=|&!")) {
     _token(p, *s, 1);
   } else {
     _unexpected(p);
@@ -256,9 +265,7 @@ static void _lex_ll(Parser* p) {
   }
   const char* s = _rest(p);
   if (_is_id_start(*s)) {
-    int32_t size = _name_size(s);
-    bool is_sorry = p->scope == IN_LL && size == 5 && _starts_with(s, "sorry");
-    _name_token(p, is_sorry ? T_SORRY : T_ID, 0, size);
+    _name_token(p, p->scope == IN_LL && _is_word(s, "sorry") ? T_SORRY : T_ID, 0, _name_size(s));
   } else if (*s == '@' && _is_id_start(s[1])) {
     _name_token(p, T_TOK_ID, 1, _name_size(s + 1));
   } else if (*s == '"' || *s == '\'') {
@@ -274,7 +281,7 @@ static void _lex_ll(Parser* p) {
     } else {
       _fail(p, "expected a tag name behind ':'");
     }
-  } else if (*s && strchr("=<>?+*", *s)) {
+  } else if (_is_one_of(*s, "=<>?+*")) {
     _token(p, *s, 1);
   } else if (_is_eof(p) && p->scope == IN_LL) {
     _token(p, T_END, 0);
@@ -283,36 +290,33 @@ static void _lex_ll(Parser* p) {
   }
 }
 
-static void _lex_codepoint(Parser* p, int32_t hex_size) {
-  const char* hex = _rest(p) + 2;
-  int32_t zero_size = (int32_t)strspn(hex, "0");
-  int32_t cp = hex_size - zero_size > 6 ? INT32_MAX : re_hex_to_codepoint(hex, (size_t)hex_size);
-  if (cp > 0x10FFFF) {
-    _fail(p, "codepoint \\{%.*s} is above \\{10FFFF}", hex_size, hex);
-    return;
-  }
-  p->token.cp = cp;
-  _token(p, T_CHAR, hex_size + 3);
+// Size of \{41}, 0 if this is none
+static int32_t _codepoint_size(const char* s) {
+  int32_t hex_size = _starts_with(s, "\\{") ? _hex_size(s + 2) : 0;
+  return hex_size && s[2 + hex_size] == '}' ? hex_size + 3 : 0;
 }
 
 // *escapes, or a plain character
 static void _lex_char(Parser* p) {
   const char* s = _rest(p);
-  int32_t hex_size = _starts_with(s, "\\{") ? _hex_size(s + 2) : 0;
-  if (hex_size && s[2 + hex_size] == '}') {
-    _lex_codepoint(p, hex_size);
+  int32_t codepoint_size = _codepoint_size(s);
+  if (codepoint_size) {
+    p->token.cp = re_hex_to_codepoint(s + 2, (size_t)codepoint_size - 3);
+    _token(p, T_CHAR, codepoint_size);
+    if (p->token.cp < 0) {
+      _fail(p, "codepoint %.*s is above \\{10FFFF}", codepoint_size, s);
+    }
     return;
   }
-  if (*s == '\\' && s[1] && strchr("bfnrtv", s[1])) {
+  if (*s == '\\' && _is_one_of(s[1], "bfnrtv")) {
     p->token.cp = re_c_escape(s[1]);
     _token(p, T_CHAR, 2);
     return;
   }
-  bool is_escape = *s == '\\';
-  if (is_escape) {
+  if (*s == '\\') {
     _skip(p, 1);
   }
-  if (_is_eof(p) || (*_rest(p) == '\n' && (is_escape || p->scope != IN_CHARCLASS))) {
+  if (_is_eof(p) || *_rest(p) == '\n') {
     _unexpected(p);
     return;
   }
@@ -321,7 +325,18 @@ static void _lex_char(Parser* p) {
 }
 
 // \s \w \d \h
-static bool _is_class(const char* s) { return *s == '\\' && s[1] && strchr("swdh", s[1]); }
+static bool _is_class(const char* s) { return *s == '\\' && _is_one_of(s[1], "swdh"); }
+
+static void _lex_frag_ref(Parser* p) {
+  const char* name = _rest(p) + 2;
+  int32_t size = _name_size(name);
+  if (!isupper((uint8_t)*name) || name[size] != '}') {
+    _fail(p, "expected a fragment name or a codepoint in \\{...}");
+    return;
+  }
+  _name_token(p, T_FRAG_REF, 2, size);
+  _skip(p, 1);
+}
 
 static void _lex_re(Parser* p) {
   const char* s = _rest(p);
@@ -333,17 +348,13 @@ static void _lex_re(Parser* p) {
   } else if (*s == '.') {
     p->token.cp = '.';
     _token(p, T_CLASS, 1);
-  } else if (*s && strchr("|()?+*", *s)) {
+  } else if (_is_one_of(*s, "|()?+*")) {
     _token(p, *s, 1);
   } else if (_is_class(s)) {
     p->token.cp = s[1];
     _token(p, T_CLASS, 2);
-  } else if (_starts_with(s, "\\{") && isupper((uint8_t)s[2]) && s[2 + _name_size(s + 2)] == '}' &&
-             _hex_size(s + 2) != _name_size(s + 2)) {
-    _name_token(p, T_FRAG_REF, 2, _name_size(s + 2));
-    _skip(p, 1);
-  } else if (_starts_with(s, "\\{") && !(_hex_size(s + 2) && s[2 + _hex_size(s + 2)] == '}')) {
-    _fail(p, "expected a fragment name or a codepoint in \\{...}");
+  } else if (_starts_with(s, "\\{") && !_codepoint_size(s)) {
+    _lex_frag_ref(p);
   } else {
     _lex_char(p);
   }

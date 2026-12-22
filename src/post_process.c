@@ -97,44 +97,47 @@ static VpaScope* _scope(ParseState* ps, int32_t scope_id) {
   return &ps->vpa.scopes[(size_t)scope_id - symtab_count(&ps->vpa.tokens) - 1];
 }
 
+static bool _is_literal(ParseState* ps, LlSymbol symbol) {
+  return symbol > 0 && bitset_contains(ps->literals, (uint32_t)symbol);
+}
+
+// Of a rule, scope or token
+static const char* _symbol_name(ParseState* ps, LlSymbol symbol) {
+  if (symbol < 0) {
+    return ps->ll_rules[-symbol - 1].name;
+  }
+  return symbol <= (int32_t)symtab_count(&ps->vpa.tokens) ? symtab_get(&ps->vpa.tokens, symbol)
+                                                          : _scope(ps, symbol)->name;
+}
+
 // As written in the grammar
 static Name _term_name(ParseState* ps, int32_t term_id) {
+  const char* text = _symbol_name(ps, term_id);
   Name name;
-  if (term_id > (int32_t)symtab_count(&ps->vpa.tokens)) {
-    snprintf(name.text, sizeof(name.text), "%s", _scope(ps, term_id)->name);
-  } else if (bitset_contains(ps->literals, (uint32_t)term_id)) {
-    snprintf(name.text, sizeof(name.text), "\"%s\"", symtab_get(&ps->vpa.tokens, term_id) + strlen("lit."));
+  if (_is_literal(ps, term_id)) {
+    snprintf(name.text, sizeof(name.text), "\"%s\"", text + strlen("lit."));
   } else {
-    snprintf(name.text, sizeof(name.text), "@%s", symtab_get(&ps->vpa.tokens, term_id));
+    bool is_token = term_id <= (int32_t)symtab_count(&ps->vpa.tokens);
+    snprintf(name.text, sizeof(name.text), "%s%s", is_token ? "@" : "", text);
   }
   return name;
 }
 
 // --- Tags ---
 
-// The tag of a branch without one: its first token or rule, 0 = none.
-static int32_t _auto_tag(ParseState* ps, LlSymbol symbol) {
-  if (symbol < 0) {
-    return symtab_intern(&ps->tags, ps->ll_rules[-symbol - 1].name);
-  }
-  if (symbol > (int32_t)symtab_count(&ps->vpa.tokens)) {
-    return symtab_intern(&ps->tags, _scope(ps, symbol)->name);
-  }
-  return bitset_contains(ps->literals, (uint32_t)symbol)
-             ? 0
-             : symtab_intern(&ps->tags, symtab_get(&ps->vpa.tokens, symbol));
-}
-
 static void _tag_branch(ParseState* ps, LlRule* rule, LlBranch* branch, Bitset* used) {
   int32_t line = branch->source_line;
   int32_t col = branch->source_col;
   if (!branch->tag_id) { // so it is not empty
-    branch->tag_id = _auto_tag(ps, branch->units[0].symbol);
+    LlSymbol first = branch->units[0].symbol;
+    if (_is_literal(ps, first)) {
+      parse_error(ps, line, col, "a branch that starts with a string needs a tag");
+      return;
+    }
+    branch->tag_id = symtab_intern(&ps->tags, _symbol_name(ps, first));
   }
-  const char* tag = branch->tag_id ? symtab_get(&ps->tags, branch->tag_id) : "";
-  if (!branch->tag_id) {
-    parse_error(ps, line, col, "a branch that starts with a string needs a tag");
-  } else if (is_c_keyword(tag)) {
+  const char* tag = symtab_get(&ps->tags, branch->tag_id);
+  if (is_c_keyword(tag)) {
     parse_error(ps, line, col, "tag %s is a C keyword, add another tag", tag);
   } else if (bitset_contains(used, (uint32_t)branch->tag_id)) {
     parse_error(ps, line, col, "tag %s is already used in rule %s, add another tag", tag, rule->name);
@@ -158,19 +161,18 @@ bool pp_auto_tag_branches(ParseState* ps) {
 
 // --- [[ll]] ---
 
-// Tokens become field names.
-static void _check_token_names(ParseState* ps, LlUnits units) {
+// All tokens and rules used become field names.
+static void _check_names(ParseState* ps, LlUnits units) {
   for (size_t i = 0; i < darray_size(units); i++) {
     LlSymbol symbols[] = {units[i].symbol, units[i].separator};
     for (size_t j = 0; j < 2; j++) {
-      bool is_token = symbols[j] > 0 && symbols[j] <= (int32_t)symtab_count(&ps->vpa.tokens);
-      if (is_token && is_c_keyword(symtab_get(&ps->vpa.tokens, symbols[j]))) {
-        parse_error(ps, units[i].source_line, units[i].source_col, "token %s is a C keyword, rename it",
-                    _term_name(ps, symbols[j]).text);
+      if (symbols[j] && is_c_keyword(_symbol_name(ps, symbols[j]))) {
+        parse_error(ps, units[i].source_line, units[i].source_col, "%s is a C keyword, rename it",
+                    _symbol_name(ps, symbols[j]));
       }
     }
     for (size_t j = 0; j < darray_size(units[i].branches); j++) {
-      _check_token_names(ps, units[i].branches[j].units);
+      _check_names(ps, units[i].branches[j].units);
     }
   }
 }
@@ -186,13 +188,10 @@ bool pp_validate_ll_rules(ParseState* ps) {
       parse_error(ps, line, col, "rule %s is already defined", rule->name);
     }
     symtab_intern(&names, rule->name);
-    if (is_c_keyword(rule->name)) {
-      parse_error(ps, line, col, "rule %s is a C keyword, rename it", rule->name);
-    }
     if (rule->is_sorry && !rule->scope_id) {
       parse_error(ps, line, col, "rule %s is `sorry`, but there is no scope with this name", rule->name);
     }
-    _check_token_names(ps, rule->units);
+    _check_names(ps, rule->units);
   }
   if (symtab_find(&names, "main") < 0) {
     LlRule* first = &ps->ll_rules[0];
@@ -342,8 +341,9 @@ static void _check_line(ParseState* ps, VpaUnit* unit) {
   }
 }
 
-static bool _is_empty_match(ParseState* ps, VpaUnit* unit) {
-  return unit->kind == VPA_RE && _can_be_empty(unit->re, ps->vpa.re_frags);
+// The lexer stays where it is after such a line.
+static bool _consumes_nothing(ParseState* ps, VpaUnit* unit) {
+  return unit->kind == VPA_EOF || (unit->kind == VPA_RE && _can_be_empty(unit->re, ps->vpa.re_frags));
 }
 
 static void _check_lines(ParseState* ps, VpaScope* scope) {
@@ -357,18 +357,16 @@ static void _check_lines(ParseState* ps, VpaScope* scope) {
     int32_t col = unit->source_col;
     _check_line(ps, unit);
     has_end |= _has_hook(ps, unit->action_units, HOOK_ID_END);
-    if (unit->kind == VPA_EOF && has_eof) {
-      parse_error(ps, line, col, "scope %s has more than one EOF line", scope->name);
-    }
-    has_eof |= unit->kind == VPA_EOF;
-    if (_is_empty_match(ps, unit)) {
-      if (has_empty) {
-        parse_error(ps, line, col, "scope %s has more than one line that can match nothing", scope->name);
+    if (_consumes_nothing(ps, unit)) {
+      bool* has_one = unit->kind == VPA_EOF ? &has_eof : &has_empty;
+      if (*has_one) {
+        parse_error(ps, line, col, "scope %s has more than one %s", scope->name,
+                    unit->kind == VPA_EOF ? "EOF line" : "line that can match nothing");
       }
-      has_empty = true;
+      *has_one = true;
       // not as an effect: the hook may choose another one, and the lexer would stay here forever
       if (!_has_builtin(unit->action_units, HOOK_ID_END) && !_has_builtin(unit->action_units, HOOK_ID_FAIL)) {
-        parse_error(ps, line, col, "a line that can match nothing needs .end or .fail");
+        parse_error(ps, line, col, "this line can match nothing, so it needs .end or .fail");
       }
     }
     lookahead_size += unit->lookahead.kind != VPA_LOOKAHEAD_NONE;

@@ -399,6 +399,46 @@ TEST(test_slice_negative) {
   ustr_del(s);
 }
 
+TEST(test_slice_bytes) {
+  char* s = ustr_new(6, "a\303\251bcd");
+  UstrByteSlice slice = ustr_slice_bytes(s, 1, 3);
+  assert(slice.s == s + 1 && slice.size == 3);
+  assert(ustr_slice_bytes(s, 2, 2).size == 0);
+  assert(ustr_slice_bytes(s, 5, 5).size == 0);
+  assert(ustr_slice_bytes(s, 0, 5).size == 6);
+  assert(ustr_slice_bytes(s, 3, 1).size == 0);
+  assert(ustr_slice_bytes(s, 1, 99).size == 5);
+  assert(ustr_slice_bytes(s, -9, -3).size == 3);
+  ustr_del(s);
+}
+
+// Every offset of texts around the 64-codepoint words of the index, the end included
+TEST(test_offsets) {
+  const char* cps[] = {"a", "\303\251", "\344\270\255", "\360\237\230\200"};
+  const int32_t values[] = {'a', 0xe9, 0x4e2d, 0x1f600};
+  for (int32_t cp_size = 0; cp_size < 140; cp_size++) {
+    char text[600];
+    int32_t starts[141] = {0};
+    for (int32_t i = 0; i < cp_size; i++) {
+      size_t size = strlen(cps[i * 7 % 4]);
+      memcpy(text + starts[i], cps[i * 7 % 4], size);
+      starts[i + 1] = starts[i] + (int32_t)size;
+    }
+    char* s = ustr_new((size_t)starts[cp_size], text);
+    for (int32_t i = 0; i <= cp_size; i++) {
+      UstrIter it;
+      ustr_iter_init(&it, s, i);
+      assert(it.byte_index == starts[i] && it.cp_index == i);
+      assert(ustr_cp_at(s, i) == (i < cp_size ? values[i * 7 % 4] : -1));
+      assert(strcmp(ustr_slice_cp(s, i).buf, i < cp_size ? cps[i * 7 % 4] : "") == 0);
+      UstrByteSlice slice = ustr_slice_bytes(s, i, cp_size);
+      assert(slice.s == s + starts[i] && slice.size == starts[cp_size] - starts[i]);
+    }
+    assert(ustr_cp_at(s, cp_size + 1) == -1);
+    ustr_del(s);
+  }
+}
+
 TEST(test_slice_empty) {
   char* s = ustr_new(5, "hello");
   assert(s != NULL);
@@ -535,6 +575,8 @@ int main(void) {
   RUN(test_slice_multibyte);
   RUN(test_slice_negative);
   RUN(test_slice_empty);
+  RUN(test_slice_bytes);
+  RUN(test_offsets);
 
   RUN(test_large_ascii);
   RUN(test_large_multibyte);

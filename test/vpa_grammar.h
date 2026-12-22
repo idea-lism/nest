@@ -336,7 +336,7 @@ static char* _random_lookahead(uint32_t* seed, char* p) {
       p = _random_lookahead(seed, p);
       p += sprintf(p, "%s ", i && _rand(seed, 2) ? " .end" : " .fail");
     }
-    p += sprintf(p, "%s", (const char*[]){"", "; EOF .end ", "; EOF e "}[_rand(seed, 3)]);
+    p += sprintf(p, "%s", (const char*[]){"", "; EOF .end ", "; EOF e .end ", "; EOF e .fail "}[_rand(seed, 4)]);
     *p++ = '\n';
   }
   *p = 0;

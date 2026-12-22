@@ -62,7 +62,7 @@ UstrByteSlice ustr_slice_bytes(const char* s, int32_t cp_start, int32_t cp_end);
 
 // One codepoint copied out as UTF-8 bytes.
 typedef struct {
-  char buf[4];
+  char buf[5]; // ends with NUL
 } UstrCpBuf;
 UstrCpBuf ustr_slice_cp(const char* s, int32_t cp_offset);
 

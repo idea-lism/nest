@@ -57,8 +57,9 @@ static void test_scopes(void) {
 
 static void test_actions(void) {
   _expect("%ignore x\nM! - ; a x ; b ; c a b ; EOF .end", "abc",
-          "M[0,0]( a[2,3] b[2,3] )[3,3] ");                            // ignored, empty, two
-  _expect("M! - ; a a ; EOF e", "a", "M[0,0]( a[0,1] e[1,1] )[1,1] "); // without .end
+          "M[0,0]( a[2,3] b[2,3] )[3,3] "); // ignored, empty, two
+  _expect("M! - ; a a ; EOF e .end", "a", "M[0,0]( a[0,1] e[1,1] )[1,1] ");
+  _expect("M! - ; a a ; EOF e .fail", "a", "M[0,0]( a[0,1] e[1,1] )[1,1] unclosed M[1,1] ");
   _expect("M! - ; >S ; EOF .end\nS! ( .begin ; b b ; EOF e .end", "(b",
           "M[0,0]( S[0,1]( b[1,2] e[2,2] )[2,2] )[2,2] "); // both scopes accept the end
   _expect("M! - ; ab a ; a b ; aE*C c ; EOF .end", "abaaéé中", "M[0,0]( a[0,2] b[2,3] c[3,7] )[7,7] ");
@@ -220,7 +221,6 @@ static void _reference_step(Reference* r) {
     ends[i] = _ends(r, &lines[i]->pattern, r->start);
     all |= ends[i];
   }
-  bool is_eof_line = chosen;
   if (!chosen) {
     for (int32_t at = r->start; at <= r->size; at++) {
       r->end = all >> at & 1 ? at : r->end;
@@ -233,7 +233,6 @@ static void _reference_step(Reference* r) {
     }
   }
   r->has_failed = !chosen;
-  int32_t depth = r->depth;
   for (int32_t i = 0; chosen && i < chosen->unit_size; i++) {
     _reference_unit(r, chosen->units[i], callee);
   }
@@ -254,7 +253,7 @@ static void _reference_step(Reference* r) {
     r->errors[r->error_size].start = r->start;
     r->errors[r->error_size++].end = r->end;
   }
-  if (is_eof && (r->has_failed || (is_eof_line && r->depth == depth))) {
+  if (is_eof && r->has_failed) {
     _reference_end(r);
   }
 }
@@ -335,7 +334,7 @@ static void test_write_c(void) {
   const char* src = "%ignore x\n%.w=e|.fail\n%.u=f|.end\n"
                     "M! - ; a+ &b a ; a+ b ; [b-c]a* !.v c ; >S ; b x d ; EOF .end\n"
                     "S! bE? .v .begin s ; a .w a ; c .end e ; E .u ; >T ; \"\" &C .end\n"
-                    "T  C .begin ; a a ; c .end ; EOF e";
+                    "T  C .begin ; a a ; c .end ; EOF e .end";
   uint32_t seed = 3;
   Compiled c = _compile(src);
   FILE* out = fopen(BUILD_DIR "/generated_vpa.c", "w");

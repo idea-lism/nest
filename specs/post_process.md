@@ -79,7 +79,7 @@ For each rule, compute nullable, FIRST and FOLLOW.
 - No repeated scope names.
 - `main` has no leader and can't be called.
 - `.begin` is only for the leader of a scope.
-- At most one `EOF` line per scope.
+- At most one `EOF` line per scope. It consumes nothing, so it needs `.end` or `.fail`.
 - Every scope except `main` must have a `.begin` (or a user hook producing the `.begin` effect).
 - Every scope must have one or more `.end` (or a user hook producing the `.end` effect).
 - A leading `re` / `re_str` / `re_frag_id` before the scope bracket must match at least one character.

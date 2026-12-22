@@ -248,6 +248,9 @@ int32_t re_hex_to_codepoint(const char* h, size_t size) {
     } else if (c >= 'A' && c <= 'F') {
       cp |= c - 'A' + 10;
     }
+    if (cp > MAX_UNICODE) {
+      return -1;
+    }
   }
   return cp;
 }

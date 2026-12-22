@@ -149,7 +149,7 @@ charclass = /\[\^?/ .set_cc_kind .begin {
   /-/ @range_sep
   *re_classes
   *escapes
-  /[^\/]/ @plain_char # a literal slash is written \/
+  /[^\/\n]/ @plain_char # a literal slash is written \/
 }
 
 *escapes = {

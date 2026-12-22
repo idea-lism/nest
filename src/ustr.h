@@ -34,7 +34,7 @@ void ustr_iter_seek(UstrIter* it, int32_t cp_offset);
 int32_t ustr_iter_next(UstrIter* it);
 
 typedef struct {
-  char buf[4];
+  char buf[5]; // ends with NUL
 } UstrCpBuf;
 UstrCpBuf ustr_slice_cp(const char* s, int32_t cp_offset);
 int32_t ustr_cp_at(const char* s, int32_t cp_offset);

@@ -350,7 +350,7 @@ static void test_regexps(void) {
       {"/[^\\s{}]+/", "aé ", 2},
       {"/[\\d\\-a-b]+/", "0-b9c", 4},
       {"/[\\w\\h]+/", "z_\\", 2},
-      {"/[^\n]+/", "ab\nc", 2},
+      {"/[^\\n]+/", "ab\nc", 2},
       {"/[\\]\\-\\/\\\\]+/", "]-/\\a", 4},
       {"/[.*+?()|{}\"]+/", ".*+?()|{}\"", 10},
       {"/[\\{41}-\\{43}\\n]+/", "ABC\nD", 4},
@@ -367,6 +367,7 @@ static void test_regexps(void) {
       {"TWO", "yy", 2},
       {"'a|b.\\n\\''", "a|b.\n'", 6},
       {"\"[\\{61}']\"", "[a']", 4},
+      {"'\\{61'", "{61", 3}, // only an escaped brace
       {"\"\"", "a", 0},
   };
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
@@ -412,10 +413,13 @@ static void test_errors(void) {
       {"[[vpa]]\na = /a)/" LL, "2:7: expected '/'"},
       {"[[vpa]]\na = /a**/" LL, "2:8: expected '/'"},
       {"[[vpa]]\na = /a" LL, "2:7: unexpected line break"},
+      {"[[vpa]]\na = /[a\n]/" LL, "2:8: unexpected line break"},
+      {"[[vpa]]\na = /a\\\n/" LL, "2:7: unexpected line break"},
       {"[[vpa]]\na = 'a" LL, "2:7: unexpected line break"},
       {"[[vpa]]\na = 'a", "2:7: unexpected end of input"},
       {"[[vpa]]\na = /a\\", "2:7: unexpected end of input"},
       {"[[vpa]]\na = /\\{}/" LL, "2:6: expected a fragment name or a codepoint in \\{...}"},
+      {"[[vpa]]\na = /\\{41/" LL, "2:6: expected a fragment name or a codepoint in \\{...}"},
       {"[[vpa]]\na = /\\{Id x}/" LL, "2:6: expected a fragment name or a codepoint in \\{...}"},
       {"[[vpa]]\na = /\\{110000}/" LL, "2:6: codepoint \\{110000} is above \\{10FFFF}"},
       {"[[vpa]]\na = /\\{100000041}/" LL, "2:6: codepoint \\{100000041} is above \\{10FFFF}"},

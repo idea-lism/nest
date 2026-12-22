@@ -181,6 +181,7 @@ static int32_t _marks_popcount(const uint8_t* marks, int32_t bit_count) {
   return count;
 }
 
+// Byte offset of a codepoint, `size` if there are fewer.
 static int32_t _marks_nth_cp(const uint8_t* marks, int32_t size, int32_t n) {
   int32_t remaining = n;
   int32_t byte_pos = 0;
@@ -213,7 +214,7 @@ static int32_t _marks_nth_cp(const uint8_t* marks, int32_t size, int32_t n) {
     word &= word - 1;
     remaining--;
   }
-  return -1;
+  return size;
 }
 
 int32_t ustr_size(const char* s) {
@@ -222,25 +223,12 @@ int32_t ustr_size(const char* s) {
   return _marks_popcount(marks, size);
 }
 
-void ustr_iter_init(UstrIter* it, const char* s, int32_t char_offset) {
+void ustr_iter_init(UstrIter* it, const char* s, int32_t cp_offset) {
   int32_t bytesize = ustr_bytesize(s);
   const uint8_t* marks = _marks_ptr_const(s, bytesize);
-  int32_t byte_off;
-  if (char_offset == 0) {
-    byte_off = 0;
-  } else {
-    byte_off = _marks_nth_cp(marks, bytesize, char_offset);
-    if (byte_off < 0) {
-      int32_t cplen = _marks_popcount(marks, bytesize);
-      assert(char_offset == cplen);
-      byte_off = bytesize;
-    }
-  }
-  it->s = s;
-  it->bytesize = bytesize;
-  it->marks = marks;
-  it->byte_index = byte_off;
-  it->cp_index = char_offset;
+  int32_t byte_index = _marks_nth_cp(marks, bytesize, cp_offset);
+  assert(byte_index < bytesize || cp_offset == ustr_size(s));
+  *it = (UstrIter){.s = s, .marks = marks, .bytesize = bytesize, .byte_index = byte_index, .cp_index = cp_offset};
 }
 
 void ustr_iter_seek(UstrIter* it, int32_t cp_offset) {
@@ -299,59 +287,15 @@ int32_t ustr_iter_next(UstrIter* it) {
 
 int32_t ustr_cp_at(const char* s, int32_t cp_offset) {
   int32_t size = ustr_bytesize(s);
-  const uint8_t* marks = _marks_ptr_const(s, size);
-  int32_t byte_off;
-  if (cp_offset == 0) {
-    byte_off = 0;
-  } else {
-    byte_off = _marks_nth_cp(marks, size, cp_offset);
-    if (byte_off < 0) {
-      int32_t cplen = _marks_popcount(marks, size);
-      assert(cp_offset == cplen);
-      return -1;
-    }
-  }
+  int32_t byte_index = _marks_nth_cp(_marks_ptr_const(s, size), size, cp_offset);
   int32_t adv;
-  return _decode_cp(s + byte_off, &adv);
+  return byte_index < size ? _decode_cp(s + byte_index, &adv) : -1;
 }
 
-UstrCpBuf ustr_slice_cp(const char* s, int32_t char_offset) {
-  UstrCpBuf r = {.buf = {0}};
-
-  int32_t size = ustr_bytesize(s);
-  const uint8_t* marks = _marks_ptr_const(s, size);
-  int32_t byte_off;
-  if (char_offset == 0) {
-    byte_off = 0;
-  } else {
-    byte_off = _marks_nth_cp(marks, size, char_offset);
-    if (byte_off < 0) {
-      int32_t cplen = _marks_popcount(marks, size);
-      assert(char_offset == cplen);
-      byte_off = size;
-    }
-  }
-
-  const uint8_t* p = (const uint8_t*)s + byte_off;
-  uint8_t b = (uint8_t)p[0];
-  int buf_sz = 0;
-  if (b < 0x80) {
-    r.buf[buf_sz++] = (char)b;
-  } else if (b < 0xE0) {
-    r.buf[buf_sz++] = (char)b;
-    r.buf[buf_sz++] = (char)p[1];
-  } else if (b < 0xF0) {
-    r.buf[buf_sz++] = (char)b;
-    r.buf[buf_sz++] = (char)p[1];
-    r.buf[buf_sz++] = (char)p[2];
-  } else {
-    r.buf[buf_sz++] = (char)b;
-    r.buf[buf_sz++] = (char)p[1];
-    r.buf[buf_sz++] = (char)p[2];
-    r.buf[buf_sz++] = (char)p[3];
-  }
-
-  r.buf[buf_sz] = '\0';
+UstrCpBuf ustr_slice_cp(const char* s, int32_t cp_offset) {
+  UstrByteSlice slice = ustr_slice_bytes(s, cp_offset, cp_offset + 1);
+  UstrCpBuf r = {0};
+  memcpy(r.buf, slice.s, (size_t)slice.size);
   return r;
 }
 
@@ -377,68 +321,22 @@ int32_t ustr_encode_utf8(char* out, int32_t cp) {
   }
 }
 
-char* ustr_slice(const char* s, int32_t start, int32_t end) {
-  int32_t size = ustr_bytesize(s);
-  int32_t cplen = ustr_size(s);
-  const uint8_t* marks = _marks_ptr_const(s, size);
+char* ustr_slice(const char* s, int32_t cp_start, int32_t cp_end) {
+  UstrByteSlice slice = ustr_slice_bytes(s, cp_start, cp_end);
+  return ustr_new((size_t)slice.size, slice.s);
+}
 
-  if (start < 0) {
-    start += cplen;
-  }
-  if (end < 0) {
-    end += cplen;
-  }
-  if (start < 0) {
-    start = 0;
-  }
-  if (end > cplen) {
-    end = cplen;
-  }
-  if (start >= end) {
-    return ustr_new(0, "");
-  }
-
-  int32_t byte_start = _marks_nth_cp(marks, size, start);
-  int32_t byte_end = (end >= cplen) ? size : _marks_nth_cp(marks, size, end);
-  if (byte_start < 0) {
-    return ustr_new(0, "");
-  }
-  if (byte_end < 0) {
-    byte_end = size;
-  }
-
-  return ustr_new((size_t)(byte_end - byte_start), s + byte_start);
+// Negative offsets count from the end.
+static int32_t _from_start(int32_t cp_offset, int32_t cp_size) {
+  int32_t offset = cp_offset < 0 ? cp_offset + cp_size : cp_offset;
+  return offset < 0 ? 0 : offset;
 }
 
 UstrByteSlice ustr_slice_bytes(const char* s, int32_t cp_start, int32_t cp_end) {
   int32_t size = ustr_bytesize(s);
-  int32_t cplen = ustr_size(s);
+  int32_t cp_size = ustr_size(s);
   const uint8_t* marks = _marks_ptr_const(s, size);
-
-  if (cp_start < 0) {
-    cp_start += cplen;
-  }
-  if (cp_end < 0) {
-    cp_end += cplen;
-  }
-  if (cp_start < 0) {
-    cp_start = 0;
-  }
-  if (cp_end > cplen) {
-    cp_end = cplen;
-  }
-  if (cp_start >= cp_end) {
-    return (UstrByteSlice){.s = s, .size = size};
-  }
-
-  int32_t byte_start = _marks_nth_cp(marks, size, cp_start);
-  int32_t byte_end = (cp_end >= cplen) ? size : _marks_nth_cp(marks, size, cp_end);
-  if (byte_start < 0) {
-    byte_start = size;
-  }
-  if (byte_end < 0) {
-    byte_end = size;
-  }
-
-  return (UstrByteSlice){.s = s + byte_start, .size = byte_end - byte_start};
+  int32_t byte_start = _marks_nth_cp(marks, size, _from_start(cp_start, cp_size));
+  int32_t byte_end = _marks_nth_cp(marks, size, _from_start(cp_end, cp_size));
+  return (UstrByteSlice){.s = s + byte_start, .size = byte_end > byte_start ? byte_end - byte_start : 0};
 }
