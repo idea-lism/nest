@@ -25,9 +25,22 @@ typedef enum {
 // > 0: term id (token or scope, see parse.md); < 0: -hook_id
 typedef int32_t* VpaActionUnits;
 
+typedef enum {
+  VPA_LOOKAHEAD_NONE,
+  VPA_LOOKAHEAD_POSITIVE, // &
+  VPA_LOOKAHEAD_NEGATIVE, // !
+} VpaLookaheadKind;
+
+typedef struct {
+  VpaLookaheadKind kind;
+  ReIr re;         // regexp predicate, NULL if hook_id is set
+  int32_t hook_id; // user hook predicate, 0 = none
+} VpaLookahead;
+
 typedef struct {
   VpaUnitKind kind;
   ReIr re;             // kind = VPA_RE
+  VpaLookahead lookahead; // kind = VPA_RE; always NONE on a scope leader
   bool binary_mode;    // 'b' mode
   int32_t call_scope_id;
   char* macro_name;    // kind = VPA_MACRO_REF, before post_process
@@ -52,7 +65,7 @@ typedef struct {
 
 typedef struct {
   int32_t hook_id;
-  VpaActionUnits effects; // allowed return values
+  VpaActionUnits effects; // in declaration order; bit i of the hook result selects effects[i]
 } EffectDecl;
 typedef EffectDecl* EffectDecls;
 
@@ -73,6 +86,7 @@ entry 0 is the empty action.
 ```c
 typedef struct {
   VpaActionUnits action_units; // not owned
+  VpaLookahead lookahead;      // not owned
   int32_t begin_scope_id;      // target of .begin, -1 if none
 } Action;
 ```
@@ -88,14 +102,41 @@ Units run in order.
   before feeding.
 - `id < 0` runs hook `-id`.
 - Builtins: `.begin` pushes a scope, `.end` pops and completes it, `.fail`
-  aborts lexing, `.unparse` puts the matched input back (no progress), `.noop`
-  does nothing.
-- A user hook with `%effect` must return a declared effect. Anything else is
-  fatal. A hook without `%effect` has its return value ignored.
+  aborts lexing, `.unparse` puts the matched input back (no progress).
+- A user hook with `%effect` returns a bitset of its declared effects. Selected
+  effects run in declaration order; 0 is a no-op; an undeclared bit is fatal.
+  A hook without `%effect` has its return value ignored.
 - An empty action is valid: consume input and commit progress without emitting
   a term or running a hook.
-- Greedy match; when several actions accept on the same state, the smallest
-  action id wins ([aut](aut.md) MIN-RULE).
+- Greedy match: run the DFA until it cannot move, then take the last accepting
+  position. Of the actions accepting there, the smallest id whose lookahead
+  holds wins ([aut](aut.md) MIN-RULE).
+
+## Lookahead
+
+A regexp line in a scope body may carry one lookahead, before its actions:
+
+```nest
+"if" !/\w/ @kw_if
+ID &"(" @call_name
+ID &.is_type @type_name
+ID @id
+```
+
+- Atomic predicate: checked once, after the greedy match has fixed the position.
+  It chooses among the actions accepting there and never shortens the match:
+  `/\d+/ !/[a-z]/` on `12a` rejects `12` and does not retry `1`.
+- `&la` holds if `la` matches a prefix of the remaining input, `!la` if it does
+  not. The check reads ahead only until that is decided. At end of input the
+  remaining input is empty.
+- `&.hook` holds if the user hook returns non-zero for the matched range,
+  `!.hook` if it returns 0. The result is a truth value; `%effect` does not
+  apply.
+- Zero width: the token span, the range passed to hooks, and the cursor all end
+  where `re` ends.
+- An action's own hooks run only once it is chosen. Predicate hooks may run for
+  actions that lose, so they must not have side effects.
+- If every action is rejected, lexing fails.
 
 ## Scopes and leader inlining
 
@@ -107,13 +148,13 @@ matches, run the callee's leader actions, then continue with the callee's body.
 Thus, for
 
 ```nest
-s = /regex1/ {
-  /regex2/
+s = /regex1/ .begin {
+  /regex2/ .end
   a
 }
 
-a = /regex3/ .hook1 {
-  /regex4/
+a = /regex3/ .hook1 .begin {
+  /regex4/ .end
 }
 ```
 
@@ -137,13 +178,15 @@ controls whether `.begin` also attaches a new LL(1) parser instance.
 - `.begin` / `.end` of a scope without a parser only move the scope stack.
 - The scope's `eof_action`, if any, fires at end of input before the final
   mismatch.
-- Lexer failure is fatal: no transition, `.fail`, an invalid `%effect`, or an
-  out-of-range hook result stops scanning immediately.
+- Lexer failure is fatal: no acceptable action, `.fail`, or an undeclared
+  `%effect` bit stops scanning immediately.
 
 ## Output contract
 
-Each scope yields one DFA (states, transition ranges, accepting action id) and
-an EOF action id. The action table above is emitted alongside it. Term ids are
+Each scope yields one DFA (states, transition ranges, `Accept`s) and
+an EOF action id. Actions with a lookahead are conditional in [aut](aut.md), so
+each scope also has a table from `Accept.conditionals` bit to action id. The
+action table above is emitted alongside it. Term ids are
 the `action_unit_id` contract; `TOK_*` / `HOOK_*` constants belong to codegen,
 not VPA.
 
@@ -157,6 +200,9 @@ records, recovery policy, and message layout live in [ll1](ll1.md) and
 
 - Nested scopes, leader inlining, and a scope call from inside a body.
 - Empty-action branches, ignored tokens, and EOF actions.
-- Valid and invalid `%effect` returns.
+- `%effect` results: 0, one bit, several bits, an undeclared bit.
+- Lookahead: regexp and hook, positive and negative, at end of input, fallback to another action
+  on the same state, failure when none is left (no shorter match); span excludes
+  the lookahead.
 - Feed trace `(scope, term)` for scopes with and without parsers; no token-tree
   assertion.

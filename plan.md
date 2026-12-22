@@ -26,7 +26,7 @@ Each subsystem goes through the same three steps, never skipping:
 - **Removed already:** PEG backend, LLVM IR backend, token tree, `nest` CLI, coloring, memtab, header_writer, dead specs.
 - **Built and green:** `ustr`, `darray`, `bitset`, `symtab`, `xmalloc`, `re`, `re_ir`, `aut`, plus their tests. `ninja` succeeds.
 - **Dormant, kept as reference:** `src/g4.c`, `src/g4.nest`, `benchmark/`, `examples/`, `test/examples/`.
-- **Stale:** `specs/g4.md`, `specs/vpa.md` (IR/codegen halves), `doc/nest_syntax.md`, `doc/lex_tricks.md`. Old binaries in `build/*/` still get picked up by `scripts/test` and abort.
+- **Stale:** `specs/g4.md`, `doc/nest_syntax.md`, `doc/lex_tricks.md`. Old binaries in `build/*/` still get picked up by `scripts/test` and abort.
 - **Missing:** `ll1.md`, `vm.md`, runtime/VM source, generator source, CLI.
 
 ## Target architecture (end state)
@@ -50,7 +50,7 @@ State legend: `[ ] todo · [~] in progress · [x] done · [!] blocked (design de
 
 #### P0 — Clean the tree `[ ]`
 - Delete stale build output (`rm -rf build`) so `scripts/test` stops running removed binaries; stale `.ll` / generated headers go with it.
-- Delete stale specs: `g4.md` (18K of old case-law; rewrite from design), `vpa.md` generator/IR sections (rewrite from types).
+- Delete stale specs: `g4.md` (18K of old case-law; rewrite from design).
 - Delete stale docs: `doc/nest_syntax.md`, `doc/lex_tricks.md` — they describe the PEG/clang world. Keep copies under `notes/` if useful as reference.
 - Delete `scripts/kotlin_*.rb` helpers; they predate the retarget.
 - Keep `src/g4.c` + `g4.nest`, `examples/`, `test/examples/`, `benchmark/` as dormant fixtures for later phases. Do not build or repair them.
@@ -70,7 +70,7 @@ Accept: every built module has a spec that names its invariants; impl unchanged.
 
 #### P2 — New backend specs `[!]` (needs design decisions, see below)
 Write, from the target design, not from old code:
-- `vpa.md` — rewrite: VPA types, scope/action table, leader inlining; generator half only as the interface `vpa_gen` consumes.
+- `vpa.md` — done.
 - `vm.md` — bytecode format, lexer table format, runtime interface, error reporting.
 - `ll1.md` — FIRST/FOLLOW analysis, conflict = compile error, parse program / token streaming, recovery.
 - `cli.md`, `example_test.md` — done.

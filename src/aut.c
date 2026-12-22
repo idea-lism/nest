@@ -21,6 +21,11 @@ typedef struct {
 } EpsTrans;
 
 typedef struct {
+  int32_t state;
+  int32_t action_id;
+} NfaAction;
+
+typedef struct {
   Bitset* nfa_states;
 } DfaState;
 
@@ -29,7 +34,7 @@ typedef struct {
   int32_t to;
   int32_t cp_start;
   int32_t cp_end;
-  int32_t action_id;
+  Accept accept;
   int32_t line;
   int32_t col;
 } DfaTrans;
@@ -37,7 +42,8 @@ typedef struct {
 struct Aut {
   NfaTrans* nfa_trans;
   EpsTrans* eps_trans;
-  int32_t* state_actions;
+  NfaAction* nfa_actions;
+  int32_t* conditional_actions; // ascending; index = bit in Accept.conditionals
   int32_t max_state;
   DfaState* dfa_states;
   DfaTrans* dfa_trans;
@@ -47,6 +53,7 @@ struct Aut {
 
 Aut* aut_new(void) {
   Aut* a = XCALLOC(1, sizeof(Aut));
+  a->conditional_actions = darray_new(sizeof(int32_t), 0);
   a->max_state = -1;
   return a;
 }
@@ -57,7 +64,8 @@ void aut_del(Aut* a) {
   }
   darray_del(a->nfa_trans);
   darray_del(a->eps_trans);
-  darray_del(a->state_actions);
+  darray_del(a->nfa_actions);
+  darray_del(a->conditional_actions);
   for (size_t i = 0; i < darray_size(a->dfa_states); i++) {
     bitset_del(a->dfa_states[i].nfa_states);
   }
@@ -102,48 +110,36 @@ void aut_action(Aut* a, int32_t state, int32_t action_id) {
     return;
   }
   _track_state(a, state);
-  if (!a->state_actions) {
-    a->state_actions = darray_new(sizeof(int32_t), 0);
+  if (!a->nfa_actions) {
+    a->nfa_actions = darray_new(sizeof(NfaAction), 0);
   }
-  size_t needed = (size_t)state + 1;
-  if (needed > darray_size(a->state_actions)) {
-    a->state_actions = darray_grow(a->state_actions, needed);
-  }
-  if (a->state_actions[state] == 0 || action_id < a->state_actions[state]) {
-    a->state_actions[state] = action_id;
-  }
+  darray_push(a->nfa_actions, ((NfaAction){state, action_id}));
 }
 
-void aut_backward(Aut* a) {
-  int32_t old_init = a->max_state + 1; // old state 0 moves here, state 0 becomes the new init
-  for (size_t i = 0; i < darray_size(a->nfa_trans); i++) {
-    NfaTrans* t = &a->nfa_trans[i];
-    int32_t from = t->from;
-    t->from = t->to == 0 ? old_init : t->to;
-    t->to = from == 0 ? old_init : from;
-  }
-  for (size_t i = 0; i < darray_size(a->eps_trans); i++) {
-    EpsTrans* e = &a->eps_trans[i];
-    int32_t from = e->from;
-    e->from = e->to == 0 ? old_init : e->to;
-    e->to = from == 0 ? old_init : from;
-  }
-  int32_t* old_actions = a->state_actions;
-  a->state_actions = NULL;
-  for (int32_t s = 0; s < (int32_t)darray_size(old_actions); s++) {
-    if (old_actions[s] == 0) {
-      continue;
-    }
-    assert(old_actions[s] > 0);
-    aut_epsilon(a, 0, s == 0 ? old_init : s);
-    aut_action(a, old_init, old_actions[s]); // marks acceptance only, the forward match picked the action
-  }
-  darray_del(old_actions);
-  a->optimized = 0;
+static int _cmp_int32(const void* a, const void* b) {
+  int32_t x = *(const int32_t*)a;
+  int32_t y = *(const int32_t*)b;
+  return (x > y) - (x < y);
 }
 
-static Bitset* _epsilon_closure(Bitset* states, EpsTrans* eps, int neps, int nstates, int32_t* sa, int32_t sa_n,
-                                int32_t* out_action) {
+// -1 if the action is unconditional
+static int32_t _conditional_bit(Aut* a, int32_t action_id) {
+  int32_t* ids = a->conditional_actions;
+  int32_t* hit = bsearch(&action_id, ids, darray_size(ids), sizeof(int32_t), _cmp_int32);
+  return hit ? (int32_t)(hit - ids) : -1;
+}
+
+void aut_conditional(Aut* a, int32_t action_id) {
+  if (_conditional_bit(a, action_id) >= 0) {
+    return;
+  }
+  darray_push(a->conditional_actions, action_id);
+  size_t size = darray_size(a->conditional_actions);
+  assert(size <= AUT_MAX_CONDITIONALS);
+  qsort(a->conditional_actions, size, sizeof(int32_t), _cmp_int32);
+}
+
+static Bitset* _epsilon_closure(Bitset* states, EpsTrans* eps, int neps, int nstates) {
   Bitset* result = bitset_or(states, states);
   int changed = 1;
   while (changed) {
@@ -157,24 +153,33 @@ static Bitset* _epsilon_closure(Bitset* states, EpsTrans* eps, int neps, int nst
       }
     }
   }
-  if (out_action) {
-    int32_t min_action = 0;
-    for (int32_t i = 0; i < sa_n && i < nstates; i++) {
-      if (bitset_contains(result, (uint32_t)i) && sa[i] != 0) {
-        if (min_action == 0 || sa[i] < min_action) {
-          min_action = sa[i];
-        }
-      }
-    }
-    *out_action = min_action;
-  }
   return result;
 }
 
-static int _cmp_int32(const void* a, const void* b) {
-  int32_t x = *(const int32_t*)a;
-  int32_t y = *(const int32_t*)b;
-  return (x > y) - (x < y);
+static Accept _accept(Aut* a, Bitset* nfa_states) {
+  Accept accept = {0};
+  size_t size = darray_size(a->nfa_actions);
+  for (size_t i = 0; i < size; i++) {
+    NfaAction* n = &a->nfa_actions[i];
+    if (bitset_contains(nfa_states, (uint32_t)n->state) && _conditional_bit(a, n->action_id) < 0 &&
+        (accept.action_id == 0 || n->action_id < accept.action_id)) {
+      accept.action_id = n->action_id;
+    }
+  }
+  // conditionals after the unconditional action can never be chosen
+  for (size_t i = 0; i < size; i++) {
+    NfaAction* n = &a->nfa_actions[i];
+    int32_t bit = _conditional_bit(a, n->action_id);
+    if (bit >= 0 && bitset_contains(nfa_states, (uint32_t)n->state) &&
+        (accept.action_id == 0 || n->action_id < accept.action_id)) {
+      accept.conditionals |= UINT64_C(1) << bit;
+    }
+  }
+  return accept;
+}
+
+static bool _accept_equal(Accept x, Accept y) {
+  return x.conditionals == y.conditionals && x.action_id == y.action_id;
 }
 
 static int _cmp_dfa_trans(const void* a, const void* b) {
@@ -186,8 +191,7 @@ static int _cmp_dfa_trans(const void* a, const void* b) {
   return (x->cp_start > y->cp_start) - (x->cp_start < y->cp_start);
 }
 
-static void _determinize(Aut* a, Bitset* initial, NfaTrans* nfa, int nnfa, EpsTrans* eps, int neps, int nstates,
-                         int32_t* sa, int32_t sa_n) {
+static void _determinize(Aut* a, Bitset* initial, NfaTrans* nfa, int nnfa, EpsTrans* eps, int neps, int nstates) {
   for (size_t i = 0; i < darray_size(a->dfa_states); i++) {
     bitset_del(a->dfa_states[i].nfa_states);
   }
@@ -202,7 +206,7 @@ static void _determinize(Aut* a, Bitset* initial, NfaTrans* nfa, int nnfa, EpsTr
     a->dfa_trans = darray_new(sizeof(DfaTrans), 0);
   }
 
-  Bitset* start = _epsilon_closure(initial, eps, neps, nstates, sa, sa_n, NULL);
+  Bitset* start = _epsilon_closure(initial, eps, neps, nstates);
   darray_push(a->dfa_states, ((DfaState){.nfa_states = start}));
 
   int32_t* splits = darray_new(sizeof(int32_t), 0);
@@ -252,8 +256,8 @@ static void _determinize(Aut* a, Bitset* initial, NfaTrans* nfa, int nnfa, EpsTr
         continue;
       }
 
-      int32_t action = 0;
-      Bitset* closed = _epsilon_closure(target, eps, neps, nstates, sa, sa_n, &action);
+      Bitset* closed = _epsilon_closure(target, eps, neps, nstates);
+      Accept accept = _accept(a, closed);
       bitset_del(target);
 
       int found = -1;
@@ -275,7 +279,7 @@ static void _determinize(Aut* a, Bitset* initial, NfaTrans* nfa, int nnfa, EpsTr
                                     .to = found,
                                     .cp_start = lo,
                                     .cp_end = hi,
-                                    .action_id = action,
+                                    .accept = accept,
                                     .line = best_line,
                                     .col = best_col,
                                 }));
@@ -290,7 +294,7 @@ static void _simple_determinize(Aut* a) {
   Bitset* init = bitset_new();
   bitset_add_bit(init, 0);
   _determinize(a, init, a->nfa_trans, (int)darray_size(a->nfa_trans), a->eps_trans, (int)darray_size(a->eps_trans),
-               nstates, a->state_actions, (int32_t)darray_size(a->state_actions));
+               nstates);
   bitset_del(init);
 }
 
@@ -327,7 +331,7 @@ void aut_optimize(Aut* a) {
   int nintervals = nsplits > 1 ? nsplits - 1 : 0;
 
   int32_t* tgt = XCALLOC((size_t)(n * nintervals), sizeof(int32_t));
-  int32_t* act = XCALLOC((size_t)(n * nintervals), sizeof(int32_t));
+  Accept* act = XCALLOC((size_t)(n * nintervals), sizeof(Accept));
   for (int i = 0; i < n * nintervals; i++) {
     tgt[i] = -1;
   }
@@ -339,7 +343,7 @@ void aut_optimize(Aut* a) {
       int32_t hi = splits[si + 1] - 1;
       if (a->dfa_trans[t].cp_start <= lo && a->dfa_trans[t].cp_end >= hi) {
         tgt[s * nintervals + si] = a->dfa_trans[t].to;
-        act[s * nintervals + si] = a->dfa_trans[t].action_id;
+        act[s * nintervals + si] = a->dfa_trans[t].accept;
       }
     }
   }
@@ -361,7 +365,7 @@ void aut_optimize(Aut* a) {
       }
       int same = 1;
       for (int si = 0; si < nintervals; si++) {
-        if (act[i * nintervals + si] != act[j * nintervals + si]) {
+        if (!_accept_equal(act[i * nintervals + si], act[j * nintervals + si])) {
           same = 0;
           break;
         }
@@ -420,7 +424,7 @@ void aut_optimize(Aut* a) {
               int32_t t2 = tgt[s2 * nintervals + si];
               int32_t p1 = (t1 >= 0) ? partition[t1] : -1;
               int32_t p2 = (t2 >= 0) ? partition[t2] : -1;
-              if (p1 != p2) {
+              if (p1 != p2 || !_accept_equal(act[s * nintervals + si], act[s2 * nintervals + si])) {
                 match = 0;
                 break;
               }
@@ -476,7 +480,7 @@ void aut_optimize(Aut* a) {
         .to = nt,
         .cp_start = a->dfa_trans[t].cp_start,
         .cp_end = a->dfa_trans[t].cp_end,
-        .action_id = a->dfa_trans[t].action_id,
+        .accept = a->dfa_trans[t].accept,
         .line = a->dfa_trans[t].line,
         .col = a->dfa_trans[t].col,
     };
@@ -523,7 +527,7 @@ void aut_optimize(Aut* a) {
   for (int i = 0; i < final_ntrans; i++) {
     for (int j = i + 1; j < final_ntrans; j++) {
       if (a->dfa_trans[i].from == a->dfa_trans[j].from && a->dfa_trans[i].to == a->dfa_trans[j].to &&
-          a->dfa_trans[i].action_id == a->dfa_trans[j].action_id &&
+          _accept_equal(a->dfa_trans[i].accept, a->dfa_trans[j].accept) &&
           a->dfa_trans[i].cp_end + 1 == a->dfa_trans[j].cp_start) {
         a->dfa_trans[i].cp_end = a->dfa_trans[j].cp_end;
         memmove(&a->dfa_trans[j], &a->dfa_trans[j + 1], (size_t)(final_ntrans - j - 1) * sizeof(DfaTrans));
@@ -543,3 +547,4 @@ int32_t aut_dfa_nstates(Aut* a) {
   }
   return (int32_t)darray_size(a->dfa_states);
 }
+

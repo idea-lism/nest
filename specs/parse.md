@@ -4,15 +4,17 @@ Parser generator combining visibly pushdown automata (VPA) and an LL(1) parser.
 
 - VPA is a set of minimized DFAs with a scope stack
   - it emits a nested token stream
-  - it can be extended by hook predicates
+  - it can be extended by hooks and regexp lookahead
 - LL(1) works on the token level, not character level
   - whenever a token is created, it is fed to the LL(1) parser for that scope
   - scope isolation lets the parser recover and produce more than one error
 
-Input is handled in two passes:
+`src/parse.c` reads `.nest` source by hand, until nest can bootstrap itself:
 
-1. a manual pushdown automaton in `src/parse.c` lexes the source into a scoped token stream
-2. a recursive descent parser in `src/parse.c` parses each scope's token stream
+1. a manual pushdown automaton lexes the source into a scoped token stream
+2. a recursive descent parser parses each scope's token stream
+
+The rest of this spec is about generated parsers.
 
 `specs/bootstrap.nest` is the full syntax definition, in its own syntax.
 
@@ -24,7 +26,9 @@ Acts as a low-level ambiguity resolver; prefer the first-declared action when po
 
 The lexer stays simple: it only solves the state and macro problem.
 
-Hooks receive the current position and parsed range in `Token tok`, and can return a token id or a primitive hook (details in [vpa](vpa.md)).
+Hooks receive the current position and parsed range in `Token tok`. With `%effect`, a hook returns a bitset of its declared effects (details in [vpa](vpa.md)).
+
+In a scope body, a regexp may be followed by a lookahead, either a regexp or a user hook: `&` must hold, `!` must not (details in [vpa](vpa.md)). `[[ll]]` has no lookahead predicates.
 
 Semantics (also validated in [post process](post_process.md)):
 
@@ -34,12 +38,12 @@ Semantics (also validated in [post process](post_process.md)):
   - if an LL(1) rule is defined with the same name, the scope takes up one token in the parent scope
   - otherwise the scope is flattened into the parent scope
 - Greedy match: when no further transition is possible, the last minimum action wins (see MIN-RULE in [aut](aut.md)).
-- When a VPA scope ends, if an `ll_rule` has the same name, invoke LL(1) parsing on the scope tokens.
-  - both LL(1) & VPA: create a sub-stream and parse it
-  - non-LL(1) VPA: no sub-stream
+- Names shared between `[[vpa]]` and `[[ll]]`:
+  - both LL(1) & VPA: the scope gets its own parser, fed token by token
+  - non-LL(1) VPA: tokens feed the nearest enclosing parser
   - non-VPA LL(1): a normal LL(1) sub-rule
-  - LL(1) parse failure is recoverable: record a syntax `ParseError`, close the sub-stream, emit the scope token in the parent stream, and continue VPA lexing. Lexer failures remain fatal.
-- In the `re` scope, `#{UPPER_CASED_ID}` interpolates a predefined regexp fragment.
+- In the `re` scope, `\{UPPER_CASED_ID}` interpolates a predefined regexp fragment.
+  - `\{...}` with only hex digits is a codepoint, so `%define` rejects names like `ADD`.
 
 Token stream at runtime, when `scope1` has an LL(1) rule and `scope2` does not:
 
@@ -60,22 +64,11 @@ Semantics (also validated in [post process](post_process.md)):
 - Besides sequence and alternation, `join/interlace` interlaces the "operator" inside angle brackets with the base multi-unit.
 - Each branch may be tagged with `: the_tag`; untagged branches are auto-tagged by [post process](post_process.md).
 
-### Scope entry and exit
-
-The scope lexer runs the DFA for one scope.
-
-- An `end_token` returns and pops the stream.
-- A token id that names a scope is a scope call: recurse with that scope id.
-- A control action id is lexer control (ignore / begin / end / unparse / fail and their composites); a token-producing id emits a token.
-- At EOF, the scope's EOF action (if any) fires before the final mismatch.
-- A sub-lexer error sets the lexing error and returns false; callers propagate false.
-- Materializable scopes (same-name LL(1) rule) create a child stream; other scopes are flattened into the current stream.
-- A completed scope invokes its LL(1) parser on the child stream.
-
 ### Parsing model
 
-- Parsers work on the scope level: the input is a scoped token stream. A sub-scope is matched as a single token, then parsed as a separate stream.
-- Non-scope rule calls are ordinary recursive-descent calls.
+- Parsers work on the scope level. The parent sees a sub-scope as a single token; the sub-scope's own parser consumes its content.
+- Calling a rule that names a scope matches that scope's token. Any other call expands the rule in the current parser.
+- Scope entry/exit, token feed, and error recovery: [vpa](vpa.md).
 - Regexps are converted to [IR](re_ir.md) before VPA; `frag_ref` is resolved when VPA executes the IR.
 
 ### Token, hook, and action numbering

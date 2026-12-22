@@ -41,54 +41,256 @@ TEST(test_optimize_reduces_states) {
   assert(optimized < unoptimized);
 }
 
-// action of the last transition after feeding input; 0 if rejected
-static int32_t _match(Aut* a, const char* input) {
+// Accept after feeding all of input; empty if the DFA gets stuck.
+static Accept _dfa_match(Aut* a, const char* input) {
   int32_t state = 0;
-  int32_t action = 0;
+  Accept accept = {0};
   for (const char* p = input; *p; p++) {
     DfaTrans* hit = NULL;
     for (size_t i = 0; i < darray_size(a->dfa_trans); i++) {
       DfaTrans* t = &a->dfa_trans[i];
       if (t->from == state && t->cp_start <= *p && *p <= t->cp_end) {
+        assert(!hit); // deterministic
         hit = t;
-        break;
       }
     }
     if (!hit) {
-      return 0;
+      return (Accept){0};
     }
     state = hit->to;
-    action = hit->action_id;
+    accept = hit->accept;
   }
-  return action;
+  return accept;
 }
 
-TEST(test_backward) {
-  // /ab*c/ with epsilons: 0 -a-> 1, 1 ~> 2 -b-> 3 ~> 1, 1 -c-> 4
+static void _assert_actions(Aut* a, const char* input, const int32_t* expected, size_t expected_size) {
+  Accept accept = _dfa_match(a, input);
+  size_t size = 0;
+  for (int32_t bit = 0; bit < AUT_MAX_CONDITIONALS; bit++) {
+    if (accept.conditionals >> bit & 1) {
+      assert(size < expected_size && a->conditional_actions[bit] == expected[size]);
+      size++;
+    }
+  }
+  if (accept.action_id) {
+    assert(size < expected_size && accept.action_id == expected[size]);
+    size++;
+  }
+  assert(size == expected_size);
+}
+
+#define ASSERT_ACTIONS(a, input, ...)                                                                                  \
+  _assert_actions(a, input, (int32_t[]){__VA_ARGS__}, sizeof((int32_t[]){__VA_ARGS__}) / sizeof(int32_t))
+
+// 'a' accepts every given action, each on its own NFA state
+static Aut* _overlapping(const int32_t* actions, int32_t action_size) {
+  Aut* a = aut_new();
+  for (int32_t i = 0; i < action_size; i++) {
+    aut_transition(a, (TransitionDef){0, i + 1, 'a', 'a'}, (DebugInfo){0});
+    aut_action(a, i + 1, actions[i]);
+  }
+  return a;
+}
+
+TEST(test_min_rule) {
+  Aut* a = _overlapping((int32_t[]){3, 1, 2}, 3);
+  aut_optimize(a);
+  ASSERT_ACTIONS(a, "a", 1);
+  aut_del(a);
+}
+
+TEST(test_conditional_keeps_fallbacks) {
+  Aut* a = _overlapping((int32_t[]){4, 2, 3, 1, 2}, 5);
+  aut_conditional(a, 1);
+  aut_conditional(a, 2);
+  aut_optimize(a);
+  ASSERT_ACTIONS(a, "a", 1, 2, 3); // sorted, deduplicated, cut at the first unconditional
+  aut_del(a);
+}
+
+TEST(test_all_conditional) {
+  Aut* a = _overlapping((int32_t[]){2, 1}, 2);
+  aut_conditional(a, 1);
+  aut_conditional(a, 2);
+  aut_optimize(a);
+  ASSERT_ACTIONS(a, "a", 1, 2);
+  aut_del(a);
+}
+
+TEST(test_max_conditionals) {
+  int32_t actions[AUT_MAX_CONDITIONALS + 1];
+  for (int32_t i = 0; i <= AUT_MAX_CONDITIONALS; i++) {
+    actions[i] = 1000 + i; // ids are not limited, only their count
+  }
+  Aut* a = _overlapping(actions, AUT_MAX_CONDITIONALS + 1);
+  for (int32_t i = AUT_MAX_CONDITIONALS - 1; i >= 0; i--) {
+    aut_conditional(a, actions[i]);
+    aut_conditional(a, actions[i]); // marking twice takes one bit
+  }
+  aut_optimize(a);
+  _assert_actions(a, "a", actions, AUT_MAX_CONDITIONALS + 1);
+  aut_del(a);
+}
+
+// 0 -a-> 1 -c-> 3 [1]
+// 0 -b-> 2 -c-> 4 [1] and 5 [2]
+static int32_t _nstates_with_shadowed_action(bool conditional) {
   Aut* a = aut_new();
   aut_transition(a, (TransitionDef){0, 1, 'a', 'a'}, (DebugInfo){0});
-  aut_epsilon(a, 1, 2);
-  aut_transition(a, (TransitionDef){2, 3, 'b', 'b'}, (DebugInfo){0});
-  aut_epsilon(a, 3, 1);
-  aut_transition(a, (TransitionDef){1, 4, 'c', 'c'}, (DebugInfo){0});
-  aut_action(a, 4, 7);
+  aut_transition(a, (TransitionDef){0, 2, 'b', 'b'}, (DebugInfo){0});
+  aut_transition(a, (TransitionDef){1, 3, 'c', 'c'}, (DebugInfo){0});
+  aut_transition(a, (TransitionDef){2, 4, 'c', 'c'}, (DebugInfo){0});
+  aut_transition(a, (TransitionDef){2, 5, 'c', 'c'}, (DebugInfo){0});
+  aut_action(a, 3, 1);
+  aut_action(a, 4, 1);
+  aut_action(a, 5, 2);
+  if (conditional) {
+    aut_conditional(a, 1);
+  }
   aut_optimize(a);
-  assert(_match(a, "abbc") == 7);
-
-  aut_backward(a);
-  aut_optimize(a);
-  assert(_match(a, "cbba") > 0);
-  assert(_match(a, "ca") > 0);
-  assert(_match(a, "abbc") == 0);
-  assert(_match(a, "cbb") == 0);
+  int32_t nstates = aut_dfa_nstates(a);
   aut_del(a);
+  return nstates;
+}
+
+TEST(test_only_reachable_fallbacks_block_merging) {
+  assert(_nstates_with_shadowed_action(false) + 1 == _nstates_with_shadowed_action(true));
+}
+
+#define FUZZ_STATES 6
+#define FUZZ_ACTIONS 4
+#define FUZZ_INPUT_SIZE 5
+
+typedef struct {
+  TransitionDef trans[10];
+  int32_t eps[3][2];
+  int32_t actions[5][2];
+  bool conditional[FUZZ_ACTIONS + 1];
+} FuzzNfa;
+
+static uint32_t _rand(uint32_t* seed, uint32_t bound) {
+  *seed = *seed * 1103515245u + 12345u;
+  return (*seed >> 16) % bound;
+}
+
+static FuzzNfa _fuzz_nfa(uint32_t* seed) {
+  FuzzNfa n = {0};
+  for (size_t i = 0; i < 10; i++) {
+    int32_t start = 'a' + (int32_t)_rand(seed, 3);
+    int32_t end = start + (int32_t)_rand(seed, (uint32_t)('d' - start));
+    n.trans[i] = (TransitionDef){(int32_t)_rand(seed, FUZZ_STATES), (int32_t)_rand(seed, FUZZ_STATES), start, end};
+  }
+  for (size_t i = 0; i < 3; i++) {
+    n.eps[i][0] = (int32_t)_rand(seed, FUZZ_STATES);
+    n.eps[i][1] = (int32_t)_rand(seed, FUZZ_STATES);
+  }
+  for (size_t i = 0; i < 5; i++) {
+    n.actions[i][0] = (int32_t)_rand(seed, FUZZ_STATES);
+    n.actions[i][1] = 1 + (int32_t)_rand(seed, FUZZ_ACTIONS);
+  }
+  for (size_t i = 1; i <= FUZZ_ACTIONS; i++) {
+    n.conditional[i] = _rand(seed, 2);
+  }
+  return n;
+}
+
+static Aut* _fuzz_aut(const FuzzNfa* n) {
+  Aut* a = aut_new();
+  for (size_t i = 0; i < 10; i++) {
+    aut_transition(a, n->trans[i], (DebugInfo){0});
+  }
+  for (size_t i = 0; i < 3; i++) {
+    aut_epsilon(a, n->eps[i][0], n->eps[i][1]);
+  }
+  for (size_t i = 0; i < 5; i++) {
+    aut_action(a, n->actions[i][0], n->actions[i][1]);
+  }
+  for (int32_t i = 1; i <= FUZZ_ACTIONS; i++) {
+    if (n->conditional[i]) {
+      aut_conditional(a, i);
+    }
+  }
+  return a;
+}
+
+static uint32_t _fuzz_closure(const FuzzNfa* n, uint32_t states) {
+  for (size_t round = 0; round < 3; round++) {
+    for (size_t i = 0; i < 3; i++) {
+      if (states >> n->eps[i][0] & 1) {
+        states |= 1u << n->eps[i][1];
+      }
+    }
+  }
+  return states;
+}
+
+// Reference matcher: simulate the NFA with a bitmask, apply MIN-RULE literally.
+static size_t _fuzz_expected(const FuzzNfa* n, const char* input, int32_t* out) {
+  uint32_t states = _fuzz_closure(n, 1);
+  for (const char* p = input; *p; p++) {
+    uint32_t next = 0;
+    for (size_t i = 0; i < 10; i++) {
+      const TransitionDef* t = &n->trans[i];
+      if ((states >> t->from_state_id & 1) && t->cp_start <= *p && *p <= t->cp_end_inclusive) {
+        next |= 1u << t->to_state_id;
+      }
+    }
+    states = _fuzz_closure(n, next);
+  }
+  size_t size = 0;
+  for (int32_t id = 1; id <= FUZZ_ACTIONS; id++) {
+    bool present = false;
+    for (size_t i = 0; i < 5; i++) {
+      present |= n->actions[i][1] == id && (states >> n->actions[i][0] & 1);
+    }
+    if (present) {
+      out[size++] = id;
+      if (!n->conditional[id]) {
+        break;
+      }
+    }
+  }
+  return size;
+}
+
+// PRESERVING-RULE: every input over {a,b,c} up to FUZZ_INPUT_SIZE gives the NFA's list
+static void _fuzz_check(Aut* a, const FuzzNfa* n) {
+  for (int32_t size = 1, count = 3; size <= FUZZ_INPUT_SIZE; size++, count *= 3) {
+    for (int32_t code = 0; code < count; code++) {
+      char input[FUZZ_INPUT_SIZE + 1] = {0};
+      for (int32_t i = 0, rest = code; i < size; i++, rest /= 3) {
+        input[i] = (char)('a' + rest % 3);
+      }
+      int32_t expected[FUZZ_ACTIONS];
+      size_t expected_size = _fuzz_expected(n, input, expected);
+      _assert_actions(a, input, expected, expected_size);
+    }
+  }
+}
+
+TEST(test_preserves_accepts) {
+  uint32_t seed = 1;
+  for (int32_t round = 0; round < 500; round++) {
+    FuzzNfa n = _fuzz_nfa(&seed);
+    Aut* a = _fuzz_aut(&n);
+    aut_dfa_nstates(a); // determinize only
+    _fuzz_check(a, &n);
+    aut_optimize(a);
+    _fuzz_check(a, &n);
+    aut_del(a);
+  }
 }
 
 int main(void) {
   printf("test_aut:\n");
   RUN(test_lifecycle);
   RUN(test_optimize_reduces_states);
-  RUN(test_backward);
+  RUN(test_min_rule);
+  RUN(test_conditional_keeps_fallbacks);
+  RUN(test_all_conditional);
+  RUN(test_max_conditionals);
+  RUN(test_only_reachable_fallbacks_block_merging);
+  RUN(test_preserves_accepts);
   printf("all ok\n");
   return 0;
 }

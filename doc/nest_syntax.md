@@ -110,7 +110,7 @@ b/\x00\xff/       # binary mode
 | `[abc]` | Character class |
 | `[^abc]` | Negated character class (`^` immediately after `[`) |
 | `[a-z]` | Character range |
-| `#{FragName}` | Reference to `%define`d fragment |
+| `\{FragName}` | Reference to `%define`d fragment |
 
 ### Quantifiers
 

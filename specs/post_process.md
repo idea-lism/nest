@@ -34,7 +34,13 @@ Multiple alternatives in sequence are tagged branch by branch:
 
 ```conf
 # gives b1..b4
-foo = a [ b1 b2 ] [ b3 b4 ]
+foo = a [
+  b1
+  b2
+] [
+  b3
+  b4
+]
 ```
 
 Tags become C identifiers in the generated header, so they must be valid identifiers and not C keywords.
@@ -46,6 +52,7 @@ Tags become C identifiers in the generated header, so they must be valid identif
 For each rule, compute nullable, FIRST and FOLLOW.
 
 - Two branches conflict when their FIRST sets overlap, or when a nullable branch's FOLLOW overlaps another branch's FIRST. Report the token and rule.
+- `?`, `*`, `+` and interlace are branches too: one more round vs. stop. So `a+<@nl> @nl*` conflicts on `@nl`.
 - Left recursion is reported as a conflict; no separate left-recursion pass.
 - For interlace `lhs*<rhs>` / `lhs+<rhs>`, report an error when both sides are nullable.
 - An undefined rule call is an error.
@@ -64,6 +71,7 @@ For each rule, compute nullable, FIRST and FOLLOW.
 - A leading `re` / `re_str` / `re_frag_id` before the scope bracket must match at least one character.
 - Inside `{ ... }`, after macro expansion, at most one `re` / `re_str` / `re_frag_id` may be empty.
   - An empty branch is a fallback action; the following action must be `.end` or `.fail`.
+- After macro expansion, a scope has at most 64 lines with a lookahead (`AUT_MAX_CONDITIONALS`). Plain lines are not limited.
 - Report scopes unreachable from `main`.
 
 ### ll rule validity
@@ -94,5 +102,5 @@ For each rule, compute nullable, FIRST and FOLLOW.
 ### Acceptance criteria
 
 - Macro inlining: recursion, and cascaded expansion (reorder macro definitions to exercise the topological sort).
-- LL(1) conflicts: overlapping FIRST, nullable branch vs FOLLOW, left recursion, nullable interlace.
+- LL(1) conflicts: overlapping FIRST, nullable branch vs FOLLOW, repetition vs FOLLOW, left recursion, nullable interlace.
 - Emit set: do not expand scopes that have a mapped LL(1) rule; expansion must terminate.

@@ -53,9 +53,9 @@ vpa = /\s*\[\[vpa\]\]\n/ .begin {
   ID @vpa_id
   "EOF" @pseudo_frag_eof
   /[A-Z]\w*/ @re_frag_id
-  /\*#{ID}/ @module_id
-  /\.#{ID}/ @user_hook_id
-  /\@#{ID}/ @tok_id
+  /\*\{ID}/ @module_id
+  /\.\{ID}/ @user_hook_id
+  /\@\{ID}/ @tok_id
   re
   re_str
 }
@@ -92,7 +92,7 @@ ll = /\s*\[\[ll\]\]\n/ .begin {
 
 *ll_commons = {
   /[a-z_]\w*/ @ll_id
-  /\@#{ID}/ @ll_tok_id
+  /\@\{ID}/ @ll_tok_id
   ll_str
   *ll_ops
   *noise
@@ -108,7 +108,7 @@ branches = "[" .begin {
 # to make it simpler, tag_id must appear on the same line after colon, or it may eat the rest of the branches
 ll_tag = /:/ .begin {
   ID @tag_id
-  /\n/ .end @nl
+  /\n+/ .end @nl # as long as the one in *noise, declared first so it wins
   *noise
 }
 
@@ -134,7 +134,8 @@ re = /(b|i|ib|bi)?\// .set_re_mode .begin {
   *chars
 }
 
-re_ref = /\\\{/ .begin {
+# a literal brace is written bare: \{ always opens a fragment ref or codepoint
+re_ref = /\\{/ .begin {
   /[A-Z]\w*/ @re_ref
   /\}/ .end
 }
@@ -147,7 +148,7 @@ charclass = /\[\^?/ .set_cc_kind .begin {
 }
 
 *chars = {
-  /\\\{\h+\}/ @codepoint
+  /\\{\h+\}/ @codepoint
   /\\[bfnrtv]/ @c_escape
   /\\./ @plain_escape
   /./ @char
@@ -167,11 +168,14 @@ ll_str = /["']/ .set_quote .begin {
 # parser section
 [[ll]]
 
-main = vpa ll
+main = @nl* vpa ll
 
 ### VPA rules
 
-vpa = @nl* vpa_line+<@nl> @nl*
+vpa = @nl* vpa_line vpa_next_line*
+
+# a line break, then maybe a line: `line+<@nl> @nl*` is not LL(1)
+vpa_next_line = @nl vpa_line?
 
 vpa_line = [ # branches
   ignore_toks
@@ -202,9 +206,9 @@ vpa_rule = @vpa_id "=" [
   @re_frag_id
 ] action* scope?
 
-vpa_module_rule = [
-  @module_id "=" scope
-  @module_id "=" lit_scope
+vpa_module_rule = @module_id "=" [
+  scope
+  lit_scope
 ]
 
 action = [
@@ -216,10 +220,13 @@ action = [
   @user_hook_id
 ]
 
-# surroundings already trimmed by lexer
-scope = @nl* scope_line+<@nl> @nl*
+scope = @nl* scope_line scope_next_line*
 
-lit_scope = @nl* re_str+<@nl> @nl*
+scope_next_line = @nl scope_line?
+
+lit_scope = @nl* re_str lit_scope_next_line*
+
+lit_scope_next_line = @nl re_str?
 
 scope_line = [
   re re_lookahead? action*
@@ -232,13 +239,21 @@ scope_line = [
 
 ### Regex AST rules
 
+# zero-width predicate: & must hold, ! must not hold
+# a regexp tests what follows, a user hook tests the match itself
 re_lookahead = @re_lookahead_start [
   re
   re_str
   @re_frag_id
+  @user_hook_id
 ]
 
-re = re_quantified+<"|">
+re = re_union
+
+# groups recurse here: `re` is a scope, so calling it means a nested /.../
+re_union = re_seq+<"|">
+
+re_seq = re_quantified+
 
 re_quantified = re_unit [
   "?" : maybe
@@ -248,7 +263,7 @@ re_quantified = re_unit [
 ]
 
 re_unit = [
-  "(" re ")"
+  "(" re_union ")" : group
   charclass
   @re_dot
   @re_space_class
@@ -256,30 +271,30 @@ re_unit = [
   @re_digit_class
   @re_hex_class
   @re_ref
-  @char
+  @char : plain_char
   @codepoint
   @c_escape
   @plain_escape
 ]
 
-charclass = @charclass_begin charclass_unit+
+charclass = charclass_unit+
 
-charclass_unit = [
-  charclass_char @range_sep charclass_char : range
-  charclass_char : single
+charclass_unit = charclass_char [
+  @range_sep charclass_char : range
+  : single
 ]
 
 charclass_char = [
   @codepoint
   @c_escape
   @plain_escape
-  @char
+  @char : plain_char
 ]
 
 re_str = str_char*
 
 str_char = [
-  @char
+  @char : plain_char
   @codepoint
   @c_escape
   @plain_escape
@@ -287,7 +302,9 @@ str_char = [
 
 ### LL rules
 
-ll = @nl* ll_rule+<@nl> @nl*
+ll = @nl* ll_rule ll_next_line*
+
+ll_next_line = @nl ll_rule?
 
 ll_rule = @ll_id @ll_assign [
   @ll_todo
@@ -312,9 +329,9 @@ ll_simple_unit = [
 ll_str = str_char*
 
 multiplier = [
-  "?"
-  "+" interlace?
-  "*" interlace?
+  "?" : maybe
+  "+" interlace? : plus
+  "*" interlace? : star
 ]
 
 interlace_rhs = [
@@ -326,9 +343,10 @@ interlace_rhs = [
 # multipliers can't nest
 interlace = "<" interlace_rhs ">"
 
-# lexer already trimmed surroundings
 # scope makes it easy parsable
-branches = @nl* branch_line+<@nl> @nl*
+branches = @nl* branch_line branch_next_line*
+
+branch_next_line = @nl branch_line?
 
 # branch can't nest
 branch_line = [

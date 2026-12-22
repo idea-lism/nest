@@ -65,8 +65,8 @@ nest/
 │   ├── xmalloc.md            # live: allocator and leak tracing
 │   ├── parse.md              # scoped LL(1) parser design; no implementation yet
 │   ├── post_process.md       # LL(1) post-process passes; no implementation yet
-│   ├── vpa.md                # VPA semantics; generator/codegen sections stale
-│   ├── bootstrap.nest        # grammar reference; PEG syntax, being retargeted to LL(1)
+│   ├── vpa.md                # live: VPA types, semantics, token feed; no implementation yet
+│   ├── bootstrap.nest        # grammar reference, LL(1) syntax
 │   ├── building.md           # build conventions
 │   ├── cli.md                # `nest` CLI; no implementation yet
 │   ├── example_test.md       # end-to-end test contract; no runner yet
