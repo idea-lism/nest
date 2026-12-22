@@ -21,8 +21,6 @@ Run tests / benchmarks:
 ```sh
 scripts/test # in release mode
 scripts/test debug
-scripts/benchmark
-scripts/test_examples
 ```
 
 Adding new source files:

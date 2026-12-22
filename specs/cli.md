@@ -6,7 +6,7 @@
 
 | command | input | output |
 |---|---|---|
-| `nest l <token_defs.txt> [-m <mode>]` | source on stdin | token list (text) on stdout |
+| `nest l <token_defs.txt> [-m <regexp_case_mode>]` | source on stdin | token list (text) on stdout |
 | `nest p <grammar.nest>` | source on stdin | AST (text) on stdout |
 | `nest c <grammar.nest> -p <prefix>` | — | `<prefix>.c` in the current directory |
 | `nest h` | — | prints `doc/nest_syntax.md` |
@@ -21,7 +21,7 @@
 ## lex
 
 - `token_defs.txt`: one regexp per line; each line gets an `action_id`, starting from 1.
-- `-m <mode>`: `i` case-insensitive, `b` binary.
+- `-m <regexp_case_mode>`: `i` case-insensitive, `b` binary.
 - output: one token per line, `<action_id> "<matched text>"`, escaped as in [example test](example_test.md).
 
 ## parser

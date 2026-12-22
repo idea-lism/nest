@@ -43,7 +43,7 @@ Each line is assigned an `action_id` starting from 1. Outputs token list in text
 
 Options:
 
-- `-m <mode>` — `i` for case-insensitive, `b` for binary
+- `-m <regexp_case_mode>` — `i` for case-insensitive, `b` for binary
 
 ### Run a parser (for test, usually)
 
