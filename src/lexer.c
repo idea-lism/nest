@@ -146,8 +146,8 @@ int64_t lex_begin(int64_t lexer, int64_t scope_id, int64_t has_parser) {
   return 0;
 }
 
-void lex_end(int64_t lexer, int64_t is_last) {
-  Lexer* l = (Lexer*)lexer;
+// `end`: ll_end or ll_unclosed
+static void _end(Lexer* l, bool is_last, void (*end)(LlParser*, Span)) {
   LexScope scope = *_scope(l);
   if (scope.has_parser) {
     TreeScope* piece = tree_scope(l->tree);
@@ -155,7 +155,7 @@ void lex_end(int64_t lexer, int64_t is_last) {
     piece->over = scope.read_end - l->end.cp_index;
     piece->end_state = _save(l);
     piece->is_reusable = is_last;
-    ll_end(l->parser, _match(l));
+    end(l->parser, _match(l));
     l->olds = darray_grow(l->olds, darray_size(l->olds) - 1);
   }
   l->scopes = darray_grow(l->scopes, darray_size(l->scopes) - 1);
@@ -163,6 +163,8 @@ void lex_end(int64_t lexer, int64_t is_last) {
     _read_to(l, scope.read_end);
   }
 }
+
+void lex_end(int64_t lexer, int64_t is_last) { _end((Lexer*)lexer, is_last, ll_end); }
 
 void lex_fail(int64_t lexer) { ((Lexer*)lexer)->has_failed = true; }
 
@@ -210,7 +212,7 @@ static void _step(Lexer* l) {
   }
   if (is_eof) {
     tree_error(l->tree, (TreeError){.kind = TREE_UNCLOSED, .scope_id = scope_id, .span = _match(l)});
-    lex_end(lexer, true);
+    _end(l, true, ll_unclosed);
   } else {
     _skip(l, scope_id);
   }

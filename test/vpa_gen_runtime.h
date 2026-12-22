@@ -45,6 +45,8 @@ void ll_end(LlParser* p, Span closing) {
   }
 }
 
+void ll_unclosed(LlParser* p, Span closing) { ll_end(p, closing); }
+
 void ll_reuse(LlParser* p, int32_t scope_id, Span leader, TreeChild child) {
   (void)scope_id;
   (void)leader;

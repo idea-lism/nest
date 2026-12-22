@@ -224,7 +224,7 @@ uint32_t lex_run(const LexCode* code, const LlCode* parser_code, Tree* tree, con
 
 Lexer errors are recoverable: report, skip one codepoint (or the `.fail` match,
 if not empty), stay in the scope. Adjacent errors in one scope merge into one. If a scope does
-not accept end of input, report, close it, and try the enclosing scope.
+not accept end of input, report, close it, and try the enclosing scope. The parser reports nothing about its end then.
 
 An undeclared `%effect` bit is fatal.
 

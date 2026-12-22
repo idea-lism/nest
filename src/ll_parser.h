@@ -20,6 +20,8 @@ int32_t* ll_expected(LlParser* p);
 void ll_begin(LlParser* p, int32_t scope_id, Span leader);
 void ll_feed(LlParser* p, int32_t token_id, Span span);
 void ll_end(LlParser* p, Span closing);
+// At the end of input. The lexer has reported it, so what is missing in the scope is no error of its own.
+void ll_unclosed(LlParser* p, Span closing);
 
 // A whole scope from an older version. `child` is where it starts now.
 void ll_reuse(LlParser* p, int32_t scope_id, Span leader, TreeChild child);

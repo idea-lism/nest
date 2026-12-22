@@ -113,23 +113,32 @@ static int32_t _next_symbol(LlParser* p, int32_t term_id) {
   return 0;
 }
 
-// Returns the matched symbol, 0 when the term is dropped or rejected.
-static int32_t _match(LlParser* p, int32_t term_id, Span span) {
+// False if the term can't come next: then the scope has failed. `symbol` stays 0 if nothing was matched.
+static bool _fits(LlParser* p, int32_t term_id, Span span, int32_t* symbol) {
   OpenScope* scope = _scope(p);
   if (scope->is_dropping) {
-    return 0;
+    return true;
   }
   p->next_start = span.start;
-  int32_t symbol = _next_symbol(p, term_id);
-  if ((symbol & ~LL_NOT_STORED) == term_id) {
+  int32_t next = _next_symbol(p, term_id);
+  if ((next & ~LL_NOT_STORED) == term_id) {
     p->end = span.end;
-    return symbol;
+    *symbol = next;
+    return true;
   }
-  tree_error(p->tree, (TreeError){TREE_REJECTED, scope->scope_id, term_id, span});
   _restore(p);
   scope->is_dropping = true;
   scope->has_failed = true;
-  return 0;
+  return false;
+}
+
+// Returns the matched symbol, 0 when the term is dropped or rejected.
+static int32_t _match(LlParser* p, int32_t term_id, Span span) {
+  int32_t symbol = 0;
+  if (!_fits(p, term_id, span, &symbol)) {
+    tree_error(p->tree, (TreeError){TREE_REJECTED, _scope(p)->scope_id, term_id, span});
+  }
+  return symbol;
 }
 
 int32_t* ll_expected(LlParser* p) {
@@ -164,8 +173,7 @@ void ll_feed(LlParser* p, int32_t token_id, Span span) {
   }
 }
 
-void ll_end(LlParser* p, Span closing) {
-  _match(p, 0, closing);
+static void _close_scope(LlParser* p, Span closing) {
   p->end = closing.end;
   if (_scope(p)->is_dropping) {
     tree_drop(p->tree);
@@ -173,6 +181,16 @@ void ll_end(LlParser* p, Span closing) {
   tree_close(p->tree, p->end, _scope(p)->has_failed);
   p->symbol_size = _scope(p)->base;
   p->scopes = darray_grow(p->scopes, darray_size(p->scopes) - 1);
+}
+
+void ll_end(LlParser* p, Span closing) {
+  _match(p, 0, closing);
+  _close_scope(p, closing);
+}
+
+void ll_unclosed(LlParser* p, Span closing) {
+  _fits(p, 0, closing, &(int32_t){0});
+  _close_scope(p, closing);
 }
 
 void ll_reuse(LlParser* p, int32_t scope_id, Span leader, TreeChild child) {

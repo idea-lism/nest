@@ -80,6 +80,50 @@ static void test_trees(void) {
   _del_compiled(&c);
 }
 
+// One error for an unclosed scope. It has failed if something is missing in it.
+static void test_unclosed(void) {
+  static const struct {
+    const char* text;
+    const char* errors;
+    bool has_failed; // S
+  } cases[] = {
+      {"(bb)", "", false},
+      {"(bb", "unclosed S 3 ", false},
+      {"(b", "unclosed S 2 ", true},
+      {"(b)", "rejected S 2 ", true},
+      {"(ba", "rejected S 2 unclosed S 3 ", true}, // two mistakes
+  };
+  Compiled c;
+  assert(_compile("M!=S;S!=bb", &c));
+  Grammar g = _read_grammar("M! - ; >S ; EOF .end\nS! ( .begin ; a a ; b b ; ) .end");
+  VpaGenInput input = _vpa_input(&g);
+  MIR_context_t ctx = MIR_init();
+  LexCode code = _jit(ctx, &input);
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    Tree* tree = tree_new();
+    char* s = ustr_new(strlen(cases[i].text), cases[i].text);
+    uint32_t version = lex_run(&code, &c.code, tree, s, NULL, (LexUser){0});
+    ustr_del(s);
+    char actual[100] = "";
+    TreeErrors errors = tree_errors(tree, version);
+    for (size_t j = 0; j < darray_size(errors); j++) {
+      sprintf(actual + strlen(actual), "%s %c %d ", errors[j].kind == TREE_UNCLOSED ? "unclosed" : "rejected",
+              'A' + errors[j].scope_id - 27, errors[j].span.start);
+    }
+    assert(strcmp(actual, cases[i].errors) == 0);
+    TreeChild main_scope = tree_main(tree, version);
+    TreePiece piece = tree_piece(tree, main_scope.piece_at);
+    TreeChildren children = tree_children(tree, &piece, main_scope.start);
+    assert((tree->bytes.data[children.child.piece_at] & 1) == cases[i].has_failed);
+    darray_del(errors);
+    tree_del(tree);
+  }
+  MIR_gen_finish(ctx);
+  MIR_finish(ctx);
+  _del_input(&input);
+  _del_compiled(&c);
+}
+
 // --- Edits: the same tree and errors as a full parse of the new text ---
 
 #define MAX_TEXT_CP 60
@@ -284,6 +328,7 @@ static void test_edits(void) {
 int main(void) {
   printf("test_lexer:\n");
   RUN(test_trees);
+  RUN(test_unclosed);
   RUN(test_edits_outside);
   RUN(test_edits);
   printf("all ok\n");
