@@ -15,19 +15,40 @@ Parser generator combining visibly pushdown automata (VPA) and an LL(1) parser.
 2. a recursive descent parser parses each scope's token stream
 
 ```c
+typedef char* Bytes;
+
+// `%example`, below
+typedef struct {
+  Bytes text; // no NUL at the end
+  int32_t hook_id;
+  VpaActionUnits effects; // NULL = `true`
+  uint32_t result;        // set by post_process
+  int32_t source_line;
+  int32_t source_col;
+} HookExample;
+typedef HookExample* HookExamples;
+
 typedef struct {
   VpaGenInput vpa; // macros still in place, their scope_id is 0
   LlRules ll_rules;
+  HookExamples examples;
   Symtab tags;      // from 1, 0 = untagged
   Bitset* literals; // ids of the tokens written as "...", named `lit.<text>`
   char error[256];  // "line:col: message", empty = none
 } ParseState;
 
-bool parse_nest(ParseState* ps, const char* src); // false on error
-void parse_state_free(ParseState* ps);
+bool parse_nest(ParseState* ps, const char* src); // `src` is a ustr. false on error
+void parse_state_free(ParseState* ps);            // in both cases
+void parse_scope_free(VpaScope* scope);
+// Only the first error is kept.
+void parse_error(ParseState* ps, int32_t line, int32_t col, const char* fmt, ...);
+
+// One line of `nest l`'s definitions, a ustr: what stands between the slashes of a regexp. NULL on error.
+ReIr parse_regexp(ParseState* ps, const char* src, int32_t line, bool ignore_case);
 ```
 
 It stops at the first error. Names are resolved at the end, so an undefined scope, rule or fragment is a parse error.
+Token names must differ in more than case, since they are enum constants in C: `TOK_FOOBAR`.
 A `b` (binary) regexp is an error for now: a scope is one automaton over codepoints.
 
 The rest of this spec is about generated parsers.
@@ -42,7 +63,7 @@ Acts as a low-level ambiguity resolver; prefer the first-declared action when po
 
 The lexer stays simple: it only solves the state and macro problem.
 
-Hooks receive the current position and parsed range in `Token tok`. With `%effect`, a hook returns a bitset of its declared effects (details in [vpa](vpa.md)).
+Hooks receive the match as a `Span`. With `%effect`, a hook returns a bitset of its declared effects, at most 32 (details in [vpa](vpa.md)).
 
 `%example` gives the result of a user hook for one matched text. Only `nest p` uses it, as a stub for the C function:
 

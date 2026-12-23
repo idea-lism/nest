@@ -5,7 +5,6 @@
     - what extra flags / cflags should be used in different envs
   - controls: `config.rb debug` and `config.rb release` generates different results
   - for download task, use Ruby's builtin open-uri to download
-  - for unzip task, add unzip prereq in README.md
 
 Additional verifications:
 
@@ -15,8 +14,5 @@ Additional verifications:
 
 CI:
 
-- .github/workflows/ci.yml
-
-Cross-Platform compatibility
-
-- test/compat.c defines compat functions used in test
+- .github/workflows/ci.yml runs `scripts/test` on macOS, Linux and Windows
+- a tag makes a release: `nest`, `README.md` and `LICENSE`

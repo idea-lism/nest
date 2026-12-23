@@ -25,7 +25,7 @@ And we pass the `data` pointer around for ease of use.
 char* ustr_new(size_t sz, const char* data);
 
 // Read the whole file. Allocates once; the result is empty for an empty file.
-// Returns NULL on read / validation failure.
+// Returns NULL on read / validation failure, and reports it on stderr.
 char* ustr_from_file(FILE* file);
 
 void ustr_del(char* s);
@@ -50,21 +50,12 @@ int32_t ustr_bytesize(const char* s);
 // Codepoint at index, or -1 if out of range.
 int32_t ustr_cp_at(const char* s, int32_t cp_offset);
 
-// Copy a codepoint range into a new ustr. Uses popcnt for the fast path.
-char* ustr_slice(const char* s, int32_t cp_start, int32_t cp_end);
-
-// Byte slice of a codepoint range. Does not copy.
+// Byte slice of a codepoint range. Does not copy. Offsets behind the end count as the end.
 typedef struct {
   const char* s;
   int32_t size;
 } UstrByteSlice;
 UstrByteSlice ustr_slice_bytes(const char* s, int32_t cp_start, int32_t cp_end);
-
-// One codepoint copied out as UTF-8 bytes.
-typedef struct {
-  char buf[5]; // ends with NUL
-} UstrCpBuf;
-UstrCpBuf ustr_slice_cp(const char* s, int32_t cp_offset);
 
 // Encode `cp` as UTF-8 into `out`; returns the byte count.
 int32_t ustr_encode_utf8(char* out, int32_t cp);

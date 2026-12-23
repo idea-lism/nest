@@ -7,7 +7,7 @@
 | command | input | output |
 |---|---|---|
 | `nest l <token_defs.txt> [-m i]` | source on stdin | token list (text) on stdout |
-| `nest v <grammar.nest>` | source on stdin | Validation of the grammar on stdout |
+| `nest v <grammar.nest>` | — | nothing if the grammar is valid, else the first error on stderr |
 | `nest p <grammar.nest>` | source on stdin | AST (text) on stdout, or errors on stderr |
 | `nest c <grammar.nest> -p <prefix>` | — | `<prefix>.h` in the current directory |
 | `nest h` | — | prints `doc/nest_syntax.md` |

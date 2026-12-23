@@ -43,6 +43,15 @@ An old piece still holds if
 - the hook state at its start is the same;
 - nothing of its last action runs behind `.end`.
 
+The parser gets such a piece as
+
+```c
+typedef struct {
+  int32_t start; // in the new text
+  uint32_t piece_at;
+} TreeChild;
+```
+
 What this needs is in a record in front of each piece: scope id, leader length, byte length, how far the lexer read past
 the end, hook states at both ends, the errors of the scope, child scopes with their positions. The size of the record
 comes last and is read backwards.
@@ -55,6 +64,11 @@ direct child scopes is therefore expensive to edit in.
 They belong to a version, and are stored in the pieces:
 
 ```c
+typedef struct {
+  int32_t start; // codepoint offsets
+  int32_t end;
+} Span;
+
 typedef enum {
   TREE_REJECTED, // the parser rejects a term
   TREE_SKIPPED,  // the lexer finds no match, or .fail
@@ -126,7 +140,7 @@ void tree_gen_getters(LlRules rules, Symtab* tokens, Symtab* tags, Bitset* liter
 - A separator that is not a literal has its own field, `calc_next` goes to the next separator.
 - A rule with no field and no tag has no struct and no getter.
 - Fields of other branches, skipped `?` and failed scopes are `empty`. An empty ref can't be read.
-- Generated names must not collide, e.g. rules `foo_bar` and `fooBar`: compile error.
+- Generated names must not collide, e.g. rules `foo_bar` and `fooBar`: an error of [post process](post_process.md).
 
 ## Tests
 

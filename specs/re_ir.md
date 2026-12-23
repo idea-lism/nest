@@ -13,13 +13,10 @@ typedef enum {
   RE_IR_APPEND_GROUP_D,   // \d
   RE_IR_APPEND_GROUP_H,   // \h
   RE_IR_APPEND_GROUP_DOT, // .
-  RE_IR_APPEND_C_ESCAPE,  // start = escape symbol char (b/f/n/r/t/v)
-  RE_IR_APPEND_HEX,       // start/end = codepoint
   RE_IR_LPAREN,           // re_lparen()
   RE_IR_RPAREN,           // re_rparen()
   RE_IR_FORK,             // re_fork()
   RE_IR_LOOP_BACK,        // aut_epsilon(cur_state, group_start) for + and * loops
-  RE_IR_ACTION,           // re_action()
   RE_IR_FRAG_REF,         // start = frag_id; resolved after %define
 } ReIrKind;
 
@@ -44,17 +41,13 @@ ReIr re_ir_clone(ReIr src);
 
 // Emit one op. line/col may be 0 when unknown.
 ReIr re_ir_emit(ReIr ir, ReIrKind kind, int32_t start, int32_t end, int32_t line, int32_t col);
-// Shorthand for RE_IR_APPEND_CH with cp as both start and end.
-ReIr re_ir_emit_ch(ReIr ir, int32_t cp);
-// Build IR for a literal UTF-8 source slice.
-ReIr re_ir_build_literal(const char* src, int32_t cp_off, int32_t cp_len);
 
 // --- Validation ---
 
 typedef enum {
   RE_IR_OK,
   RE_IR_ERR_RECURSION,       // frag_ref recurses
-  RE_IR_ERR_MISSING_FRAG_ID, // frags size too small or frags[frag_id] is empty
+  RE_IR_ERR_MISSING_FRAG_ID, // frags size too small or frags[frag_id] is NULL
 } ReIrErrKind;
 
 typedef struct {

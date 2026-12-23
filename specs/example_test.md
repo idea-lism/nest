@@ -94,8 +94,9 @@ For each directory:
 2. Compile `<name>.h` as C with `$CC` (default `cc`).
 3. For each `*.input` file, run the binary with the file name as `argv[1]`.
 4. Diff combined output against the matching `*.expected` file.
-5. For success cases (expected output has no errors before the first `------`), validate that parse-tree token leaves are exactly the tokenizer output tokens (after `%ignore` suppression), in the same order and with no missing or extra tokens.
+5. For success cases (expected output has no errors before the first `------`), validate that parse-tree token leaves are exactly the tokenizer output tokens (after `%ignore` suppression), in the same order and with no missing or extra tokens. Not for grammars with a `sorry` rule, which keeps no tokens.
 6. Run `nest p` on the same input: same errors on stderr, same tree on stdout.
+   Both programs exit with 1 if there are errors, else with 0.
 7. Report pass/fail per case; exit non-zero if anything failed.
 
 Temp build artifacts go in a scratch directory and are cleaned up.
@@ -106,5 +107,7 @@ Temp build artifacts go in a scratch directory and are cleaned up.
 scripts/test_examples          # uses build/debug/nest
 scripts/test_examples release  # uses build/release/nest
 ```
+
+`scripts/test` runs it too.
 
 On failure, print directory name, case name, and a unified diff.

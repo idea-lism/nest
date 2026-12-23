@@ -42,7 +42,6 @@ typedef struct {
   VpaUnitKind kind;
   ReIr re;             // kind = VPA_RE
   VpaLookahead lookahead; // kind = VPA_RE
-  bool binary_mode;    // 'b' mode
   int32_t call_scope_id;
   char* macro_name;    // kind = VPA_MACRO_REF, before post_process
   VpaActionUnits action_units;
@@ -59,10 +58,10 @@ typedef struct {
   VpaUnits children;    // body lines: regexp + actions, or scope call
   bool is_macro;        // removed by pp_inline_macros
   bool has_parser;      // same-name LL(1) rule exists, sorry included
-  int32_t eof_action;   // action for VPA_EOF, 0 = none
   int32_t source_line;
   int32_t source_col;
 } VpaScope;
+typedef VpaScope* VpaScopes;
 
 typedef struct {
   int32_t hook_id;
@@ -70,30 +69,20 @@ typedef struct {
 } EffectDecl;
 typedef EffectDecl* EffectDecls;
 
+#define MAX_EFFECT_SIZE 32 // the bits a hook returns
+
 typedef struct {
-  VpaScope* scopes;
+  VpaScopes scopes;
   EffectDecls effect_decls; // owned by ParseState
   Symtab tokens;            // owned by ParseState, 1-based
   Symtab hooks;             // owned by ParseState
   Symtab ignore_names;      // tokens suppressed from the feed
-  const char* source_file_name;
   ReFrags re_frags;         // owned by ParseState
 } VpaGenInput;
 ```
 
-Preprocess once into an action table. The table is indexed by action id;
-entry 0 is the empty action. Equal actions share an id, also those of different scopes.
-
-```c
-typedef struct {
-  VpaActionUnits action_units; // not owned
-  VpaLookahead lookahead;      // not owned
-  int32_t begin_scope_id;      // target of .begin, -1 if none
-} Action;
-```
-
-`end_scope_name` is gone: `.end` pops the runtime scope stack, so no generated
-`parse_{name}` callback is needed.
+`vpa_gen` collects the actions of all lines: units, lookahead and the scope that `.begin` opens. Action ids start from 1,
+0 means no action. Equal actions share an id, also those of different scopes.
 
 ## Actions
 
@@ -105,16 +94,16 @@ Units run in order.
 - Once `main` has ended, the rest of the action does not run.
 - Builtins: `.begin` pushes a scope, `.end` pops and completes it, `.fail`
   raises a lexer error and skips the rest of the units.
-- A user hook with `%effect` returns a bitset of its declared effects. Selected
+- A user hook with `%effect` returns a bitset of its declared effects, at most 32. Selected
   effects run in declaration order; 0 is a no-op; an undeclared bit is fatal.
   A hook without `%effect` has its return value ignored.
-- The user defines hook `.is_type` as `int32_t <prefix>_hook_is_type(void* data, <Prefix>Span span)`: `data` is
+- The user defines hook `.is_type` as `uint32_t <prefix>_hook_is_type(void* data, <Prefix>Span span)`: `data` is
   from the `<Prefix>User` given to `<prefix>_parse`, `span` the match. Hook predicates have the same form.
 - An empty action is valid: consume input and commit progress without emitting
   a term or running a hook.
 - Greedy match: run the DFA until it cannot move, then take the last accepting
-  position. Of the actions accepting there, the smallest id whose lookahead
-  holds wins ([aut](aut.md) MIN-RULE).
+  position. Of the lines accepting there, the first one whose lookahead holds
+  wins ([aut](aut.md) MIN-RULE).
 
 ## Lookahead
 
@@ -204,11 +193,11 @@ controls whether `.begin` also attaches a new LL(1) parser instance.
 - `.begin` of a scope with a parser calls `ll_begin` ([ll](ll.md)): the parent
   gets one scope term and is suspended until `.end` calls `ll_end`.
 - `.begin` / `.end` of a scope without a parser only move the scope stack.
-- The scope's `eof_action`, if any, fires at end of input. It has `.end` or `.fail` ([post process](post_process.md)).
+- The `EOF` line of the scope, if any, runs at end of input. It has `.end` or `.fail` ([post process](post_process.md)).
 
 ## Output contract
 
-Each scope yields one DFA (they are merged, see [aut](aut.md)) and an EOF action id; actions with a lookahead are
+Each scope yields one DFA (they are merged, see [aut](aut.md)) and the action of its `EOF` line; actions with a lookahead are
 conditional in [aut](aut.md). Term ids are the `action_unit_id` contract;
 `TOK_*` / `HOOK_*` constants belong to codegen, not VPA.
 
@@ -223,6 +212,7 @@ typedef struct {
 } VpaFuncs;
 
 VpaFuncs vpa_gen(MIR_context_t ctx, VpaGenInput* input);
+int32_t vpa_main_scope_id(VpaGenInput* input); // for LexCode
 ```
 
 ## Runtime
@@ -232,7 +222,7 @@ VpaFuncs vpa_gen(MIR_context_t ctx, VpaGenInput* input);
 ```c
 typedef struct {
   // scan, look, act, eof: as above
-  int32_t (*hook)(void* user, int32_t hook_id, Span span); // calls the user's hooks
+  uint32_t (*hook)(void* user, int32_t hook_id, Span span); // calls the user's hooks
   int32_t main_scope_id;
 } LexCode;
 

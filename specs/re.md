@@ -12,9 +12,10 @@ typedef struct {
   int32_t start;
   int32_t end;
 } ReInterval;
+typedef ReInterval* ReIntervals;
 
 typedef struct {
-  ReInterval* ivs; // darray
+  ReIntervals ivs;
   bool negated;
 } ReRange;
 
@@ -22,7 +23,7 @@ ReRange* re_range_new(void);
 void re_range_del(ReRange* range);
 void re_range_add(ReRange* range, int32_t start_cp, int32_t end_cp); // kept sorted + merged
 void re_range_neg(ReRange* range);                                  // in-place
-void re_range_ic(ReRange* range);                                   // ignore case; negates first if needed
+void re_range_ic(ReRange* range);                                   // ignore case, of ASCII letters
 
 // --- Builder ---
 
@@ -35,14 +36,12 @@ void re_fork(Re* re);      // new branch forked at the stack top
 void re_rparen(Re* re);    // pop the group (connects branches to the exit)
 void re_loop_back(Re* re); // epsilon from current state back to group start (+ / * loops)
 
-// Append a literal codepoint / range. Negative codepoints are allowed for
-// internal sentinels. `di` is passed to aut_transition for diagnostics.
-void re_append_ch(Re* re, int32_t codepoint, DebugInfo di);
-void re_append_ch_ic(Re* re, int32_t codepoint, DebugInfo di);
-void re_append_range(Re* re, ReRange* range, DebugInfo di);
+// Append a literal codepoint / range. An empty range matches nothing.
+void re_append_ch(Re* re, int32_t codepoint);
+void re_append_ch_ic(Re* re, int32_t codepoint);
+void re_append_range(Re* re, ReRange* range);
 
 void re_action(Re* re, int32_t action_id); // emit this action at the current state
-int32_t re_cur_state(Re* re);
 
 // --- Predefined ranges ---
 

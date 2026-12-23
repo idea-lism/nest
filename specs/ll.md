@@ -77,10 +77,7 @@ MIR_item_t ll_gen(MIR_context_t ctx, LlTable* table, Bitset* literals);
 ## Runtime
 
 ```c
-typedef struct {
-  int32_t start; // codepoint offsets
-  int32_t end;
-} Span;
+// Span, Tree and TreeChild: see tree.md
 
 typedef struct {
   void (*expand)(int64_t parser, int64_t symbol, int64_t term_id); // ll_expand

@@ -36,7 +36,6 @@ int32_t symtab_intern_f(Symtab* st, const char* fmt_str, ...);
 
 // Lookup only. Returns -1 when not found.
 int32_t symtab_find(const Symtab* st, const char* name);
-int32_t symtab_find_f(const Symtab* st, const char* fmt_str, ...);
 
 // Returns &buf[offsets[id - start_num]]. Caller must not modify the string.
 const char* symtab_get(const Symtab* st, int32_t id);

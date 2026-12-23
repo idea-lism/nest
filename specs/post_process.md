@@ -2,14 +2,14 @@
 
 Create `src/post_process.c`.
 
-Passes run in the order listed; each returns `false` on the first error.
+Passes run in the order listed; each returns `false` on the first error. `bool post_process(ParseState* ps)` runs them all.
 
 ### vpa: inline macros
 
 `bool pp_inline_macros(ParseState* ps);`
 
 1. Inline macro VPA rules. Macros may reference each other: topologically sort by dependency, report an error on cycles, then expand in topological order.
-2. A sub-scope call to a macro is an error.
+2. No repeated macro names. A macro can't be called like a scope: `parse.c` finds no scope of that name.
 3. Replace the scope list with the non-macro scopes.
 
 ### ll: auto tag branches
@@ -70,8 +70,8 @@ stmt = [
 - `main` must exist.
 - No repeated rule names.
 - A rule `= sorry` must match a scope.
-- A rule's choices must fit in 32 bits ([tree](tree.md)); report the rule and its bit count.
-- Token and rule names become struct fields, so they must not be C keywords either. `@char : plain_char` is still an error: rename the token.
+- Token and rule names become struct fields, so they must not be C keywords either. `@char : plain_char` is still an error: rename the token. `is` is taken by the tags.
+- Rules become types, named in camel case: no two may get the same name, e.g. `foo_bar` and `fooBar`, nor one that the header has already, e.g. `tree` or `error`.
 
 ### ll: FIRST/FOLLOW conflicts
 
@@ -86,6 +86,7 @@ For each rule, compute nullable, FIRST and FOLLOW.
 - A rule that can never finish is an error, e.g. `a = @x a`. Look through scope calls here; a `sorry` rule can finish.
 - For interlace `lhs*<rhs>` / `lhs+<rhs>`, report an error when both sides are nullable.
 - Report rules unreachable from `main`.
+- A rule's choices must fit in 32 bits ([tree](tree.md)); report the rule and its bit count.
 - Skip `sorry` rules.
 - Do not expand a call across a scope boundary: the scope token is the terminal.
 
@@ -94,7 +95,7 @@ For each rule, compute nullable, FIRST and FOLLOW.
 `bool pp_validate_vpa_scopes(ParseState* ps);`
 
 - A `main` scope must exist, and must contain an `EOF` line.
-- No repeated scope names.
+- No repeated scope names, also when upper and lower case are the same: `SCOPE_FOOBAR`.
 - `main` has no leader. A scope without a leader can't be called.
 - A lookahead can only name a scope without a leader, and not `main`.
 - A trial run must not start itself again before it has read anything.
@@ -137,6 +138,8 @@ nested ones may take exponential time ([vpa](vpa.md)).
 
 - `true` needs a hook that is used behind `&` or `!` and has no `%effect`. Effects must be in the `%effect` of the hook.
 - One example per hook and text.
+
+`int32_t pp_hook_without_example(ParseState* ps);` is for `nest p`: a hook whose result matters, but without an example, 0 = none.
 
 ### Acceptance criteria
 

@@ -32,23 +32,4 @@ void  xfree_traced(void* ptr, const char* caller, int line);
 
 With `XMALLOC_TRACE`, `xmalloc.c` installs an `atexit()` hook via `__attribute__((constructor))` and reports leaks with the original call site.
 
-Leak tracking data structure (hash table on allocated pointer; simple hash, linked-list collision resolution):
-
-```c
-typedef struct {
-  void* ptr;
-  // call site info
-  const char* caller;
-  int line;
-} Pointer;
-
-typedef struct {
-  Pointer p;           // ptr == 0 when empty
-  PointerBucket* next; // NULL when no next
-} PointerBucket;
-
-typedef struct {
-  size_t bucket_cap;               // expand at 65% fill rate
-  PointerBucket* pointer_buckets;  // the buffer
-} PointerTracker;
-```
+Live pointers are kept in a hash table, by address.
