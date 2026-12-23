@@ -6,7 +6,7 @@ require 'fileutils'
 # Usage: ruby scripts/amalgamate.rb [-s] [-i include_dir]... input1.c [input2.c ...] output.c
 #
 # Reads input files line by line, removes all #pragma once,
-# and recursively inlines #include "xxx.h" from include dirs.
+# and recursively inlines #include "xxx.h" from include dirs, each one once: so keep them out of #ifdef.
 #
 # -s: the result is pasted into another source file.
 #     Functions declared in the headers become static, and so do their definitions.

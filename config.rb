@@ -148,7 +148,7 @@ build format: format #{ALL_SRCS}
       unless emitted[obj]
         order_suffix = lib[:order_deps].empty? ? "" : " || #{lib[:order_deps].join(' ')}"
         f.puts "build #{obj}: cc #{src}#{order_suffix}"
-        f.puts "  cflags = #{lib[:cflags]} #{INCLUDE_FLAGS} #{EXTRA_CFLAGS}" if lib[:cflags]
+        f.puts "  cflags = #{INCLUDE_FLAGS} #{EXTRA_CFLAGS} #{lib[:cflags]}" if lib[:cflags]
         emitted[obj] = true
       end
       obj

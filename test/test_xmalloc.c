@@ -1,6 +1,7 @@
 // Test xmalloc traced leak detection
 // Strategy: write small C programs, compile+run them, verify stderr output.
 #include <assert.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

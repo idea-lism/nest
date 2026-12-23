@@ -1,8 +1,9 @@
-#ifdef __AVX2__
-
 #include "ustr.h"
 #include "ustr_intern.h"
 #include "ustr_simd.h"
+
+#ifdef __AVX2__
+
 #include <immintrin.h>
 #include <string.h>
 

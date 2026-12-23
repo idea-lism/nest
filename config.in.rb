@@ -18,7 +18,7 @@ fetch MIR_DIR,
 
 lib "mir",
   srcs: %W[#{MIR_DIR}/mir.c #{MIR_DIR}/mir-gen.c #{MIR_DIR}/mir2c/mir2c.c],
-  cflags: "-std=gnu11 -w",
+  cflags: "-std=gnu11 -w -fno-sanitize=alignment", # it loads misaligned ints on x86, where that is fine
   includes: [MIR_DIR]
 
 lib "ustr",

@@ -1,8 +1,9 @@
-#ifdef __aarch64__
-
 #include "ustr.h"
 #include "ustr_intern.h"
 #include "ustr_simd.h"
+
+#ifdef __aarch64__
+
 #include <arm_neon.h>
 #include <string.h>
 
