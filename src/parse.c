@@ -162,7 +162,7 @@ static void _unexpected(Parser* p) {
   }
 }
 
-// Skip spaces and comments. True if a T_NL follows.
+// Skip spaces and comments. True if a T_NL follows: line breaks or commas.
 static bool _lex_noise(Parser* p) {
   while (*_rest(p) == ' ' || *_rest(p) == '\t') {
     _skip(p, 1);
@@ -173,10 +173,10 @@ static bool _lex_noise(Parser* p) {
     }
   }
   _start_token(p);
-  if (*_rest(p) != '\n') {
+  if (!_is_one_of(*_rest(p), "\n,")) {
     return false;
   }
-  while (*_rest(p) == '\n') {
+  while (_is_one_of(*_rest(p), "\n,")) {
     _read_cp(p);
   }
   p->token.kind = T_NL;
@@ -474,7 +474,7 @@ static void _skip_lines(Parser* p) {
 // After a line. True if there is one more.
 static bool _next_line(Parser* p) {
   if (p->token.kind != T_NL && p->token.kind != T_END) {
-    _fail(p, "expected a line break");
+    _fail(p, "expected a line break or ','");
   }
   _skip_lines(p);
   return p->token.kind != T_END && p->token.kind != T_ERROR;
@@ -990,7 +990,7 @@ static void _branch_line(Parser* p, LlBranches* branches) {
     branch->tag_id = _intern(&p->ps->tags, p->token);
     _next(p);
     if (p->token.kind != T_NL) {
-      _fail(p, "expected a line break behind the tag");
+      _fail(p, "expected a line break or ',' behind the tag");
     }
   }
 }

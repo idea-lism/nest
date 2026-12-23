@@ -32,9 +32,10 @@ main = {
   /[ \t]+/ @space
 }
 
+# a comma is the same as a line break: [@a, @b]
 *noise = {
   *blanks
-  /\n+/ @nl
+  /[\n,]+/ @nl
 }
 
 *directive_keywords = @{
@@ -115,10 +116,11 @@ branches = "[" .begin {
   *noise
 }
 
-# to make it simpler, tag_id must appear on the same line after colon, or it may eat the rest of the branches
+# to make it simpler, tag_id must appear on the same line after colon, or it may eat the rest of the branches.
+# a line break or comma ends it.
 ll_tag = /:/ .begin {
   ID @tag_id
-  /\n+/ .end @nl
+  /[\n,]+/ .end @nl
   *blanks
 }
 

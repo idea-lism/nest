@@ -107,23 +107,22 @@ static void test_grammars(void) {
     _compare(text, size, &counts);
     free(text);
   }
-  assert(counts.accepted == sizeof(paths) / sizeof(paths[0]));
+  const char* commas = "[[vpa]]\nmain = {, /[,]/ @a, \",\" @b,,EOF .end }, *m = @{ \"x\", \"y\" } # a, b\n"
+                       "[[ll]]\nmain = c [@a, @b : t, 'x' : u,] , c = @a+";
+  _compare(commas, strlen(commas), &counts);
+  assert(counts.accepted == sizeof(paths) / sizeof(paths[0]) + 1);
 }
 
 // The file with a piece removed, copied elsewhere, or replaced by something else.
 static void test_same_language(void) {
   static const char* pieces[] = {
-      "\n",     " ",        "#",         "/",        "[",
-      "]",      "{",        "}",         "@{",       "\"",
-      "'",      "\\",       "-",         "=",        "|",
-      "*",      "+",        "?",         "<",        ">",
-      ":",      ": tag",    "&",         "!",        "@x",
-      ".h",     "x",        "ID",        "EOF",      "*m",
-      "i/",     "\\w",      "[\\d]",     "[a-b]",    "\\{41}",
-      "\\{ID}", "sorry",    ".begin",    ".end",     "é",
-      "\t",     "(",        ")",         ".",        "%ignore",
-      "[[ll]]", "[[ll]]\n", "[[vpa]]\n", "\\n",      "''",
-      "\"a\"",  "/a/",      "true",      "%example", "\n%example 'a' .h = ",
+      "\n",        ",",     " ",     "#",      "/",      "[",       "]",        "{",
+      "}",         "@{",    "\"",    "'",      "\\",     "-",       "=",        "|",
+      "*",         "+",     "?",     "<",      ">",      ":",       ": tag",    "&",
+      "!",         "@x",    ".h",    "x",      "ID",     "EOF",     "*m",       "i/",
+      "\\w",       "[\\d]", "[a-b]", "\\{41}", "\\{ID}", "sorry",   ".begin",   ".end",
+      "é",         "\t",    "(",     ")",      ".",      "%ignore", "[[ll]]",   "[[ll]]\n",
+      "[[vpa]]\n", "\\n",   "''",    "\"a\"",  "/a/",    "true",    "%example", "\n%example 'a' .h = ",
   };
   size_t text_size;
   char* text = _read_file("specs/bootstrap.nest", &text_size);

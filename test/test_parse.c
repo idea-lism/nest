@@ -294,6 +294,24 @@ static void test_ll(void) {
           "22:1 sorry_too 0 = @y?\n");
 }
 
+// The same as line breaks, everywhere but in regexps, strings and comments.
+static void test_commas(void) {
+  _expect("[[vpa]]\n"
+          "%ignore @s, main = {, /[,]/ @a, \",\" @b,,EOF .end }, *m = @{ \"x\", \"y\" } # a, b\n"
+          "[[ll]]\n"
+          "main = c [@a, @b : t, 'x' : u,] , c = @a+",
+          "ignore s\n"
+          "2:13 main 5 2:20 //\n"
+          "  2:23 /([,])/ @a\n"
+          "  2:33 /,/ @b\n"
+          "  2:41 EOF .end\n"
+          "2:53 *m 0 0:0 //\n"
+          "  2:61 /x/ @lit.x\n"
+          "  2:66 /y/ @lit.y\n"
+          "4:1 main 5 = c [ @a :; @b :t; 'lit.x' :u;]\n"
+          "4:35 c 0 = @a+\n");
+}
+
 // --- Regexps: what they match ---
 
 // Size of the longest match in codepoints, -1 = none
@@ -454,15 +472,15 @@ static void test_errors(void) {
       // lines
       {"[[vpa]]\nmain = {}" LL, "2:9: expected a regexp, string, fragment, EOF, scope or *macro"},
       {"[[vpa]]\nmain = {\n  /a/ @a", "3:9: unexpected end of input"},
-      {"[[vpa]]\nmain = {\n  /a/ @a /b/\n}" LL, "3:10: expected a line break"},
-      {"[[vpa]]\nmain = {\n  *a @a\n}" LL, "3:6: expected a line break"},
-      {"[[vpa]]\nmain = {\n  a &/x/\n}" LL, "3:5: expected a line break"},
+      {"[[vpa]]\nmain = {\n  /a/ @a /b/\n}" LL, "3:10: expected a line break or ','"},
+      {"[[vpa]]\nmain = {\n  *a @a\n}" LL, "3:6: expected a line break or ','"},
+      {"[[vpa]]\nmain = {\n  a &/x/\n}" LL, "3:5: expected a line break or ','"},
       {"[[vpa]]\nmain = {\n  /a/ &.end\n}" LL, "3:8: expected a user hook"},
       {"[[vpa]]\nmain = {\n  /a/ &x\n}" LL, "3:3: undefined scope x"},
       {"[[vpa]]\nmain = /a/ !x .begin" LL, "2:8: undefined scope x"},
       {"[[vpa]]\nmain = {\n  /a/ ! @a\n}" LL, "3:9: expected a user hook"},
       {"[[vpa]]\n*a = @{\n  /x/\n}" LL, "3:3: expected a string"},
-      {"[[vpa]]\n*a = @{\n  \"x\" @a\n}" LL, "3:7: expected a line break"},
+      {"[[vpa]]\n*a = @{\n  \"x\" @a\n}" LL, "3:7: expected a line break or ','"},
       {"[[vpa]]\n*a = @{\n  \"x\\{0}\"\n}" LL, "3:5: a literal can't contain \\{0}"},
       {"[[vpa]]\n*a = /x/" LL, "2:6: expected '{' or '@{'"},
       {"[[vpa]]\nmain = {\n  /a/ @a\n[[ll]]\nmain = @a", "4:1: unexpected '['"},
@@ -489,7 +507,7 @@ static void test_errors(void) {
       {"[[vpa]]\n%example 'a' .a = false" LL, "2:19: expected true, a @token, .begin, .end or .fail"},
       {"[[vpa]]\n%example 'a' .a = truex" LL, "2:19: expected true, a @token, .begin, .end or .fail"},
       {"[[vpa]]\n%example 'a' .a = @a | true" LL, "2:24: expected true, a @token, .begin, .end or .fail"},
-      {"[[vpa]]\n%example 'a' .a = true | @a" LL, "2:24: expected a line break"},
+      {"[[vpa]]\n%example 'a' .a = true | @a" LL, "2:24: expected a line break or ','"},
       {"[[vpa]]\n%define ADD /x/" LL, "2:9: \\{ADD} is a codepoint, take another name"},
       {"[[vpa]]\n%define EOF /x/" LL, "2:9: expected a fragment name"},
       {"[[vpa]]\n%define ID 'x'" LL, "2:12: expected a regexp"},
@@ -499,16 +517,16 @@ static void test_errors(void) {
       {VPA "main =", "6:7: expected a rule, @token or string"},
       {VPA "main = @a )", "6:11: unexpected ')'"},
       {VPA "main = @a ]", "6:11: unexpected ']'"},
-      {VPA "main = @a*?", "6:11: expected a line break"},
-      {VPA "main = @a?<@b>", "6:11: expected a line break"},
+      {VPA "main = @a*?", "6:11: expected a line break or ','"},
+      {VPA "main = @a?<@b>", "6:11: expected a line break or ','"},
       {VPA "main = @a+<@b*>", "6:14: expected '>'"},
-      {VPA "main = @a sorry", "6:11: expected a line break"},
+      {VPA "main = @a sorry", "6:11: expected a line break or ','"},
       {VPA "main = [\n@a", "7:3: unexpected end of input"},
       {VPA "main = []", "6:9: expected a rule, @token or string"},
       {VPA "main = [\n[\n@a\n]\n]", "7:1: expected a rule, @token or string"},
       {VPA "main = [\n@a :\nb\n]", "7:4: expected a tag name behind ':'"},
-      {VPA "main = [\n@a : b ]", "7:8: expected a line break behind the tag"},
-      {VPA "main = [\n@a\n]?", "8:2: expected a line break"},
+      {VPA "main = [\n@a : b ]", "7:8: expected a line break or ',' behind the tag"},
+      {VPA "main = [\n@a\n]?", "8:2: expected a line break or ','"},
       // names
       {"[[vpa]]\nmain = {\n  /a/ @a\n  b\n}\n*b = {\n  EOF\n}" LL, "4:3: undefined scope b"},
       {"[[vpa]]\nmain = {\n  /a\\{ID}/ @a\n}" LL, "3:5: undefined fragment ID"},
@@ -623,6 +641,7 @@ int main(void) {
   printf("test_parse:\n");
   RUN(test_vpa);
   RUN(test_ll);
+  RUN(test_commas);
   RUN(test_regexps);
   RUN(test_errors);
   RUN(test_repeated_names);
