@@ -4,7 +4,7 @@ Parser generator combining visibly pushdown automata (VPA) and an LL(1) parser.
 
 - VPA is a set of minimized DFAs with a scope stack
   - it emits a nested token stream
-  - it can be extended by hooks and regexp lookahead
+  - it can be extended by hooks and lookahead
 - LL(1) works on the token level, not character level
   - whenever a token is created, it is fed to the LL(1) parser for that scope
   - scope isolation lets the parser recover and produce more than one error

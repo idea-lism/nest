@@ -440,7 +440,7 @@ static void test_errors(void) {
   _expect_error("cd " DIR " && ../nest c lisp.nest -p 1a", "prefix must be");
   _expect_error("cd " DIR " && ../nest c lisp.nest -p a-b", "prefix must be");
   _expect_error("cd " DIR " && ../nest c lisp.nest -p ''", "prefix must be");
-  _expect_error("cd " DIR " && ../nest c lisp.nest -p tree", "prefix name preserved");
+  _expect_error("cd " DIR " && ../nest c lisp.nest -p tree", "prefix name reserved");
 #define P16 "abcdefghijklmnop"
   _expect_ok("cd " DIR " && ../nest c words.nest -p " P16 P16 P16 P16);
   _expect_error("cd " DIR " && ../nest c words.nest -p " P16 P16 P16 P16 "q", "prefix must be");

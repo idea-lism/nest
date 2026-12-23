@@ -36,7 +36,7 @@
       "patterns": [
         {
           "name": "keyword.control.directive.nest",
-          "match": "^\\s*%(?:ignore|effect|define)\\b"
+          "match": "^\\s*%(?:ignore|effect|define|example)\\b"
         }
       ]
     },
@@ -144,7 +144,7 @@
       "patterns": [
         {
           "name": "constant.language.nest",
-          "match": "\\b(?:EOF|sorry)\\b"
+          "match": "\\b(?:EOF|sorry|true)\\b"
         }
       ]
     },
@@ -152,7 +152,7 @@
       "patterns": [
         {
           "name": "keyword.operator.nest",
-          "match": "[=|{}()\\[\\]<>?+*:]"
+          "match": "[=|{}()\\[\\]<>?+*:&!,]"
         }
       ]
     }

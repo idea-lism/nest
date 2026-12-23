@@ -1,8 +1,6 @@
 # Post-process AST and validate it
 
-Create `src/post_process.c`.
-
-Passes run in the order listed; each returns `false` on the first error. `bool post_process(ParseState* ps)` runs them all.
+`src/post_process.c`: passes run in the order listed; each returns `false` on the first error. `bool post_process(ParseState* ps)` runs them all.
 
 ### vpa: inline macros
 

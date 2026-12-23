@@ -110,7 +110,7 @@ static bool _check_prefix(const char* prefix) {
   const char* reserved[] = {"parse", "ustr", "load", "lex", "ll", "tree"}; // names of the runtime
   for (size_t i = 0; i < sizeof(reserved) / sizeof(reserved[0]); i++) {
     if (strcmp(prefix, reserved[i]) == 0) {
-      fprintf(stderr, "prefix name preserved: %s\n", prefix);
+      fprintf(stderr, "prefix name reserved: %s\n", prefix);
       return false;
     }
   }

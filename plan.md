@@ -2,14 +2,7 @@
 
 Only what is left; finished phases are in the git history. Specs are user area: propose changes, don't rewrite unilaterally.
 
-State: `[ ] todo · [~] in progress · [!] blocked (decision needed)`
-
-## P8: Close-out `[ ]`
-
-- `AGENTS.md`: `status.md` is gone, `README.md` is not stale, "Refactor in progress".
-- Final review of the specs, by the rules below.
-
-Accept: docs describe only the shipped pipeline.
+Nothing is open. Postponed: faster edits in large flat scopes, since a scope is parsed again as a whole.
 
 ## Rules for specs
 

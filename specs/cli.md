@@ -1,6 +1,6 @@
 # CLI
 
-`nest` command line tool. No clang, no LLVM IR: lexers and parsers are generated through MIR ([codegen](codegen.md)).
+`nest` command line tool. Lexers and parsers are generated through MIR ([codegen](codegen.md)).
 
 ## Subcommands
 
@@ -32,7 +32,7 @@
 
 - `-p <prefix>`, or `--prefix=<prefix>`: required. Generated functions are prefixed `<prefix>_`.
   - must match `[a-zA-Z]\w*`, max 64 chars.
-  - `parse`, `ustr`, `load`, `lex`, `ll`, `tree` are reserved: report "prefix name preserved" and exit.
+  - `parse`, `ustr`, `load`, `lex`, `ll`, `tree` are reserved: report "prefix name reserved" and exit.
 - Pipeline: parse `.nest` → post_process → LL(1) analysis → vpa_gen → MIR → C.
 
 ### generated `<prefix>.h`

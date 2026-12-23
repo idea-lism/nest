@@ -79,6 +79,6 @@ Infinite recursion is detected by keeping a ref-stack in the VM and checking whe
 Test should be comprehensive, covering:
 
 - all ops
-- negated char class (for example, `/[^abc]/` should only match `"xyz"`, not `"xyzabc"`)
+- negated char class (for example, `/[^abc]+/` should only match `"xyz"`, not `"xyzabc"`)
 - all error types
 - error line / col

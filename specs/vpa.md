@@ -6,9 +6,6 @@ not a token tree. Each event is fed immediately to the LL(1) parser of the
 innermost active scope that has one; the scope stack is the feed path. No token
 array or token chunk is materialized for parsing.
 
-This spec fixes the input contract and VPA semantics only. Generation and
-runtime output are [codegen](codegen.md) concerns.
-
 ## Input
 
 An action is an ordered list of action units. A unit either emits a term or
