@@ -989,9 +989,6 @@ static void _branch_line(Parser* p, LlBranches* branches) {
   if (p->token.kind == T_TAG_ID) {
     branch->tag_id = _intern(&p->ps->tags, p->token);
     _next(p);
-    if (p->token.kind != T_NL) {
-      _fail(p, "expected a line break or ',' behind the tag");
-    }
   }
 }
 

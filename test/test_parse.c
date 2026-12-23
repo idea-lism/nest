@@ -299,7 +299,7 @@ static void test_commas(void) {
   _expect("[[vpa]]\n"
           "%ignore @s, main = {, /[,]/ @a, \",\" @b,,EOF .end }, *m = @{ \"x\", \"y\" } # a, b\n"
           "[[ll]]\n"
-          "main = c [@a, @b : t, 'x' : u,] , c = @a+",
+          "main = c [@a, @b : t, 'x' : u] [,@a,] , c = @a+",
           "ignore s\n"
           "2:13 main 5 2:20 //\n"
           "  2:23 /([,])/ @a\n"
@@ -308,8 +308,8 @@ static void test_commas(void) {
           "2:53 *m 0 0:0 //\n"
           "  2:61 /x/ @lit.x\n"
           "  2:66 /y/ @lit.y\n"
-          "4:1 main 5 = c [ @a :; @b :t; 'lit.x' :u;]\n"
-          "4:35 c 0 = @a+\n");
+          "4:1 main 5 = c [ @a :; @b :t; 'lit.x' :u;] [ @a :;]\n"
+          "4:41 c 0 = @a+\n");
 }
 
 // --- Regexps: what they match ---
@@ -525,7 +525,8 @@ static void test_errors(void) {
       {VPA "main = []", "6:9: expected a rule, @token or string"},
       {VPA "main = [\n[\n@a\n]\n]", "7:1: expected a rule, @token or string"},
       {VPA "main = [\n@a :\nb\n]", "7:4: expected a tag name behind ':'"},
-      {VPA "main = [\n@a : b ]", "7:8: expected a line break or ',' behind the tag"},
+      {VPA "main = [\n@a : b c\n]", "7:8: expected a line break or ','"},
+      {VPA "main = [\n@a : b : c\n]", "7:8: expected a line break or ','"},
       {VPA "main = [\n@a\n]?", "8:2: expected a line break or ','"},
       // names
       {"[[vpa]]\nmain = {\n  /a/ @a\n  b\n}\n*b = {\n  EOF\n}" LL, "4:3: undefined scope b"},

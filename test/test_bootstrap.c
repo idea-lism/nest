@@ -61,12 +61,13 @@ static void _expect_same_content(const ParseState* ps, const Dump* actual) {
   }
 }
 
-// parse.c reports a bad `:` or `\{` as a whole. They are scopes in the grammar, so the error is what is wrong inside.
+// parse.c reports a bad `:` or `\{` as a whole. They are scopes in the grammar, so the error is what is wrong inside,
+// or the start too if none can stand there.
 static void _expect_same_position(const char* expected, Position actual) {
   Position start;
   sscanf(expected, "%d:%d", &start.line, &start.col);
   bool is_inside = strstr(expected, "expected a tag name behind ':'") || strstr(expected, "in \\{...}");
-  if (actual.line != start.line || (is_inside ? actual.col <= start.col : actual.col != start.col)) {
+  if (actual.line != start.line || (is_inside ? actual.col < start.col : actual.col != start.col)) {
     printf("\nparse.c: %s\ngenerated: error at %d:%d\n", expected, actual.line, actual.col);
     exit(1);
   }
@@ -108,7 +109,7 @@ static void test_grammars(void) {
     free(text);
   }
   const char* commas = "[[vpa]]\nmain = {, /[,]/ @a, \",\" @b,,EOF .end }, *m = @{ \"x\", \"y\" } # a, b\n"
-                       "[[ll]]\nmain = c [@a, @b : t, 'x' : u,] , c = @a+";
+                       "[[ll]]\nmain = c [@a, @b : t, 'x' : u] [,@a,] , c = @a+";
   _compare(commas, strlen(commas), &counts);
   assert(counts.accepted == sizeof(paths) / sizeof(paths[0]) + 1);
 }

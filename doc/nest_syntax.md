@@ -290,7 +290,7 @@ factor = [
 ]
 ```
 
-- One branch per line, or with commas between them. A tag is followed by a line break or comma. The next token decides which one it is.
+- One branch per line, or with commas between them. The next token decides which one it is.
 - A branch has a tag, its name in the tree. The default is the name of its first token or rule: `number` here.
 - A branch that begins with a string, or is empty, needs a tag. So does one whose default is taken: tags are unique in a rule.
 - A branch that can be empty comes last.

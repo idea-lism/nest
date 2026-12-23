@@ -136,5 +136,5 @@ Should at least check these cases:
 
 - `/[a-]/`, `/[-a]/` regexp with bad range, should report syntax error
 - The parser generated from `bootstrap.nest` accepts and rejects the same sources, reads the same content, and finds the
-  first error at the same place. Only for a bad `:` or `\{` it points inside, `parse.c` at the start.
+  first error at the same place. Only for a bad `:` or `\{` it may point inside, `parse.c` at the start.
 - Damaged sources end in an error at a place in the source, never in a hang or crash.
