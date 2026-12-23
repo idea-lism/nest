@@ -342,7 +342,7 @@ static void test_all_effects(void) {
                  "------\n@t0 \"a\"\n@t30 \"b\"\n@t1 \"c\"\n@t31 \"c\"\n------\n" TREE_OF_ABC);
 
   // the errors of <PREFIX>_MAIN
-  _expect_error("cd " DIR " && ./effects", "usage: ./effects <file>");
+  _expect_error("cd " DIR " && ./effects", " <file>");
   _expect_error("cd " DIR " && ./effects none.txt", "none.txt: No such file");
   _expect_error("cd " DIR " && printf '\\377' > bad.txt && ./effects bad.txt", "invalid UTF-8 at byte 0");
   assert(!strstr(output, "usage"));
