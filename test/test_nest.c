@@ -410,8 +410,9 @@ static void test_docs(void) {
   _expect_ok(DIR "/../nest h | cmp - doc/nest_syntax.md");
   // the grammar in it works
   _expect_ok("awk '/^```nest$/ {n = 1; next} /^```/ {n = 0} n' doc/nest_syntax.md > " DIR "/doc.nest");
-  _expect_output(
-      "printf 'let x = (1 + 2) * y;\\nprint \"hi\\\\n\";\\n' | " DIR "/../nest p " DIR "/doc.nest | grep -c @", "15\n");
+  _expect_output("printf 'let x = (1 + 2) * y;\\nprint \"hi\\134n\";\\n' | " DIR "/../nest p " DIR
+                 "/doc.nest | grep -c @",
+                 "15\n");
 }
 
 // --- examples/simple_nest ---
