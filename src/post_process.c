@@ -39,7 +39,7 @@ static VpaScope* _find_macro(ParseState* ps, const char* name) {
 }
 
 // Depth first, so macros are expanded before they are copied. `is_open`: the scopes on the way here.
-static bool _expand(ParseState* ps, VpaScope* scope, bool* is_open) {
+static bool _expand_macros(ParseState* ps, VpaScope* scope, bool* is_open) {
   size_t scope_at = (size_t)(scope - ps->vpa.scopes);
   is_open[scope_at] = true;
   VpaUnits units = darray_new(sizeof(VpaUnit), 0);
@@ -54,7 +54,7 @@ static bool _expand(ParseState* ps, VpaScope* scope, bool* is_open) {
       parse_error(ps, unit.source_line, unit.source_col, "undefined macro %s", unit.macro_name);
     } else if (is_open[macro - ps->vpa.scopes]) {
       parse_error(ps, unit.source_line, unit.source_col, "macro %s contains itself", unit.macro_name);
-    } else if (_expand(ps, macro, is_open)) {
+    } else if (_expand_macros(ps, macro, is_open)) {
       for (size_t j = 0; j < darray_size(macro->children); j++) {
         darray_push(units, _clone_unit(macro->children[j]));
       }
@@ -75,7 +75,7 @@ bool pp_inline_macros(ParseState* ps) {
     }
   }
   bool* is_open = darray_new(sizeof(bool), darray_size(scopes));
-  for (size_t i = 0; i < darray_size(scopes) && _expand(ps, &scopes[i], is_open); i++) {
+  for (size_t i = 0; i < darray_size(scopes) && _expand_macros(ps, &scopes[i], is_open); i++) {
   }
   darray_del(is_open);
   size_t size = 0;

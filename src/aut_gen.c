@@ -89,10 +89,11 @@ static void _add_states(Gen* g) {
   size_t trans = 0;
   for (int32_t id = 0; id < (int32_t)darray_size(g->states); id++) {
     State* state = &g->states[id];
-    *state = (State){.label = MIR_new_label(g->ctx), .branches = MIR_new_label(g->ctx)};
+    state->label = MIR_new_label(g->ctx);
     if (trans == trans_size || transitions[trans].from != id) {
       continue;
     }
+    state->branches = MIR_new_label(g->ctx);
     state->ranges = darray_new(sizeof(CodegenRange), 0);
     int32_t last = INT32_MIN;
     for (; trans < trans_size && transitions[trans].from == id; trans++) {
