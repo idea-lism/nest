@@ -89,7 +89,9 @@ static void test_jit(void) {
 static int _run(const char* const argv[], char* output, size_t cap) {
   struct subprocess_s proc;
   int exit_code;
-  assert(subprocess_create(argv, subprocess_option_combined_stdout_stderr | subprocess_option_search_user_path,
+  assert(subprocess_create(argv,
+                           subprocess_option_inherit_environment | subprocess_option_combined_stdout_stderr |
+                               subprocess_option_search_user_path,
                            &proc) == 0);
   _read_all(subprocess_stdout(&proc), output, cap);
   assert(subprocess_join(&proc, &exit_code) == 0);

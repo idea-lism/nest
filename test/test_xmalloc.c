@@ -35,7 +35,9 @@ static char* _run_with(const char* option, const char* src, int* exit_code) {
                                 BIN_PATH, SRC_PATH,   "src/xmalloc.c", "src/darray.c", NULL};
   struct subprocess_s proc;
   int ret = subprocess_create(compile_argv,
-                              subprocess_option_combined_stdout_stderr | subprocess_option_search_user_path, &proc);
+                              subprocess_option_inherit_environment | subprocess_option_combined_stdout_stderr |
+                                  subprocess_option_search_user_path,
+                              &proc);
   assert(ret == 0);
   int compile_exit = -1;
   subprocess_join(&proc, &compile_exit);
