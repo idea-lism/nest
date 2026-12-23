@@ -54,8 +54,19 @@ static char* _run_with(const char* option, const char* src, int* exit_code) {
 
   // Run, capture stderr
   const char* run_argv[] = {BIN_PATH, NULL};
-  ret = subprocess_create(run_argv, subprocess_option_enable_async, &proc);
+  ret = subprocess_create(run_argv, 0, &proc);
   assert(ret == 0);
+
+  // Read all before the join: the program can't end while the pipe is full
+  size_t cap = 4096;
+  size_t total = 0;
+  char* out = malloc(cap);
+  for (size_t size; (size = fread(out + total, 1, cap - total - 1, subprocess_stderr(&proc)));) {
+    total += size;
+    cap *= 2;
+    out = realloc(out, cap);
+  }
+  out[total] = '  ret = subprocess_create(run_argv, subprocess_option_enable_async, &proc); assert(ret == 0);
   subprocess_join(&proc, exit_code);
 
   // Read all stderr in a loop
@@ -74,6 +85,8 @@ static char* _run_with(const char* option, const char* src, int* exit_code) {
     total += n;
   }
   out[total] = '\0';
+  crlf_to_lf(out);
+  '; subprocess_join(&proc, exit_code);
   crlf_to_lf(out);
   subprocess_destroy(&proc);
 
