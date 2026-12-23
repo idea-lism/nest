@@ -66,27 +66,8 @@ static char* _run_with(const char* option, const char* src, int* exit_code) {
     cap *= 2;
     out = realloc(out, cap);
   }
-  out[total] = '  ret = subprocess_create(run_argv, subprocess_option_enable_async, &proc); assert(ret == 0);
-  subprocess_join(&proc, exit_code);
-
-  // Read all stderr in a loop
-  size_t cap = 4096;
-  size_t total = 0;
-  char* out = malloc(cap);
-  for (;;) {
-    if (total + 1024 > cap) {
-      cap *= 2;
-      out = realloc(out, cap);
-    }
-    unsigned n = subprocess_read_stderr(&proc, out + total, (unsigned)(cap - total - 1));
-    if (n == 0) {
-      break;
-    }
-    total += n;
-  }
   out[total] = '\0';
-  crlf_to_lf(out);
-  '; subprocess_join(&proc, exit_code);
+  subprocess_join(&proc, exit_code);
   crlf_to_lf(out);
   subprocess_destroy(&proc);
 
