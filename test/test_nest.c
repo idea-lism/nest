@@ -21,7 +21,7 @@ static char output[65536]; // of the last command
 
 // In DIR. Returns the exit code.
 static int _sh(const char* script) {
-  const char* command[] = {"/bin/sh", "-c", script, NULL};
+  const char* command[] = {"sh", "-c", script, NULL};
   struct subprocess_s proc;
   assert(subprocess_create(command,
                            subprocess_option_inherit_environment | subprocess_option_search_user_path |
