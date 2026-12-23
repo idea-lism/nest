@@ -83,7 +83,15 @@ static const char* HELPERS = //
 
 static const char* MAIN = //
     "\n"
+    "#ifdef _WIN32\n"
+    "#include <fcntl.h>\n"
+    "#include <io.h>\n"
+    "#endif\n"
+    "\n"
     "int main(int argc, char** argv) {\n"
+    "#ifdef _WIN32\n"
+    "  _setmode(_fileno(stdout), _O_BINARY);\n"
+    "#endif\n"
     "  if (argc != 2) {\n"
     "    fprintf(stderr, \"usage: %s <file>\\n\", argv[0]);\n"
     "    return 2;\n"

@@ -29,6 +29,15 @@ static int _sh(const char* script) {
                            &proc) == 0);
   size_t size = fread(output, 1, sizeof(output) - 1, subprocess_stdout(&proc));
   output[size] = '\0';
+#ifdef _WIN32 // what programs print in text mode
+  char* end = output;
+  for (char* c = output; *c; c++) {
+    if (c[0] != '\r' || c[1] != '\n') {
+      *end++ = *c;
+    }
+  }
+  *end = '\0';
+#endif
   int exit_code;
   assert(subprocess_join(&proc, &exit_code) == 0);
   subprocess_destroy(&proc);
@@ -51,7 +60,7 @@ static void _expect_error(const char* script, const char* message) {
 }
 
 static void _write(const char* path, const char* text) {
-  FILE* f = fopen(path, "w");
+  FILE* f = fopen(path, "wb");
   assert(f);
   fputs(text, f);
   fclose(f);
@@ -426,9 +435,11 @@ static void test_errors(void) {
   _expect_ok("cd " DIR " && ../nest v lisp.nest");
   assert(!output[0]);
   _expect_error("cd " DIR " && ../nest v none.nest", "none.nest: No such file");
-  _expect_ok("cd " DIR " && cat lisp.nest | ../nest v /dev/stdin"); // a pipe
   _expect_error("cd " DIR " && printf '\\377' > bad.nest && ../nest v bad.nest", "bad.nest: invalid UTF-8 at byte 0");
+#ifndef _WIN32
+  _expect_ok("cd " DIR " && cat lisp.nest | ../nest v /dev/stdin"); // a pipe
   _expect_error("cd " DIR " && ../nest v .", ".: Is a directory");
+#endif
   _expect_error("cd " DIR " && ../nest c lisp.nest", "usage:");
   _expect_error("cd " DIR " && ../nest c lisp.nest -p", "usage:");
   _expect_error("cd " DIR " && ../nest x lisp.nest", "usage:");
