@@ -255,39 +255,7 @@ static void test_headers(void) {
 }
 
 static void test_bootstrap(void) {
-  _write(DIR "/boot.c",
-         "#define BOOT_IMPLEMENTATION\n#include \"boot.h\"\n#include <string.h>\n#include <stdio.h>\n"
-         "static const char* text;\n"
-         "static int32_t quote;\n"
-         "static char at(BootSpan span) { return *boot_slice(text, span).s; }\n"
-         "uint32_t boot_hook_set_quote(void* d, BootSpan s) { (void)d; quote = at(s); return 0; }\n"
-         "uint32_t boot_hook_str_check_end(void* d, BootSpan s) { (void)d; return at(s) == quote ? 2 : 1; }\n"
-         "uint32_t boot_hook_set_re_mode(void* d, BootSpan s) { (void)d; (void)s; return 0; }\n"
-         "uint32_t boot_hook_set_cc_kind(void* d, BootSpan s) { (void)d; (void)s; return 0; }\n"
-         "int main(int argc, char** argv) {\n"
-         "  static char buf[1 << 20];\n"
-         "  FILE* file = fopen(argv[argc - 1], \"r\");\n"
-         "  size_t size = fread(buf, 1, sizeof(buf), file);\n"
-         "  fclose(file);\n"
-         "  char* s = boot_ustr_new(size, buf);\n"
-         "  text = s;\n"
-         "  BootTree* tree = boot_tree_new();\n"
-         "  int32_t error_size;\n"
-         "  BootVersion version = boot_parse(tree, s, (BootUser){0});\n"
-         "  free(boot_errors(tree, version, &error_size));\n"
-         "  int32_t rules = 0;\n"
-         "  BootLl ll = boot_ll_get(boot_main_get(boot_root(tree, version)).ll);\n"
-         "  for (BootRef r = ll.ll_next_line; !r.empty; r = boot_next(r)) {\n"
-         "    rules += !boot_ll_next_line_get(r).ll_rule.empty;\n"
-         "  }\n"
-         "  printf(\"%d errors, %d rules\\n\", error_size, rules + 1);\n"
-         "  boot_tree_del(tree);\n"
-         "  boot_ustr_del(s);\n"
-         "}\n");
-  _expect_ok("cd " DIR " && ../nest c ../../../specs/bootstrap.nest -p boot && " CC
-             "-std=c23 boot.c -o boot && ./boot ../../../specs/bootstrap.nest");
-  assert(strcmp(output, "0 errors, 45 rules\n") == 0);
-  // the same by its %example lines
+  // its hooks by the %example lines. test_bootstrap runs it as C.
   _expect_ok("cd " DIR
              " && ../nest p ../../../specs/bootstrap.nest < ../../../specs/bootstrap.nest | grep -c '^ *ll_rule$'");
   assert(strcmp(output, "45\n") == 0);

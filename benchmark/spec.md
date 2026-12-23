@@ -32,3 +32,7 @@ Prints markdown tables, and writes them to `benchmark/results/report.md`. The fi
 ## Shapes
 
 nest only: generated inputs of 10 KB and 1 MB, to see how speed and edits depend on size and nesting.
+## .nest files
+
+The parser generated from `specs/bootstrap.nest` against the handwritten `src/parse.c`, on `bootstrap.nest` and the kotlin
+grammar. The work differs: the generated one builds a tree, `parse.c` builds the `ParseState` and resolves names.

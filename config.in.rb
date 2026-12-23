@@ -106,9 +106,18 @@ exe "test_post_process",
   srcs: %w[test/test_post_process.c src/post_process.c src/parse.c src/c_keyword.c src/ll.c src/aut.c src/re.c src/re_ir.c src/symtab.c src/bitset.c src/darray.c],
   deps: %w[ustr]
 
+generate "#{BUILDDIR}/boot.h",
+  from: %W[#{BUILDDIR}/nest specs/bootstrap.nest],
+  cmd: "cd #{BUILDDIR} && ./nest c ../../specs/bootstrap.nest -p boot"
+
+lib "bootstrap_dump",
+  srcs: %w[test/bootstrap_dump_generated.c test/boot.c],
+  cflags: "#{BASE_CFLAGS} -I#{BUILDDIR}",
+  order_deps: %W[#{BUILDDIR}/boot.h]
+
 exe "test_bootstrap",
-  srcs: %w[test/test_bootstrap.c src/post_process.c src/parse.c src/c_keyword.c src/lexer.c src/vpa_gen.c src/ll_parser.c src/tree.c src/ll.c src/ll_gen.c src/aut_gen.c src/aut.c src/re.c src/re_ir.c src/symtab.c src/codegen.c src/bitset.c src/darray.c],
-  deps: %w[ustr mir]
+  srcs: %w[test/test_bootstrap.c test/bootstrap_dump.c src/parse.c src/aut.c src/re.c src/re_ir.c src/symtab.c src/bitset.c src/darray.c],
+  deps: %w[bootstrap_dump ustr]
 
 exe "test_nest", # runs `nest`
   srcs: %w[test/test_nest.c],

@@ -17,10 +17,10 @@ $system_includes = []
 $extra_ninja = ""
 
 
-# cflags: replaces the project's base flags, for third-party sources
+# cflags: replaces the project's base flags, for third-party and generated sources
 # includes: system include paths, for every target
-def lib name, srcs:, cflags: nil, includes: []
-  $libs << { name: name, srcs: srcs, cflags: cflags }
+def lib name, srcs:, cflags: nil, includes: [], order_deps: []
+  $libs << { name: name, srcs: srcs, cflags: cflags, order_deps: order_deps }
   $system_includes.concat includes
 end
 
@@ -58,6 +58,11 @@ end
 
 def gen_str_header dst, from:
   $extra_ninja << "build #{dst}: gen_str_header #{from}\n"
+end
+
+# Any other file made by a command
+def generate dst, from:, cmd:
+  $extra_ninja << "build #{dst}: generate #{from.join(' ')}\n  cmd = #{cmd}\n"
 end
 
 def sh *cmd, **opts
@@ -121,6 +126,10 @@ rule gen_str_header
   command = ruby scripts/gen_str_header.rb $in $out
   description = GEN_STR_HEADER $out
 
+rule generate
+  command = sh -c "$cmd"
+  description = GENERATE $out
+
 rule link
   command = #{CC} #{link_flags} $in -o $out
   description = LINK $out
@@ -137,7 +146,8 @@ build format: format #{ALL_SRCS}
     objs = lib[:srcs].map do |src|
       obj = "#{BUILDDIR}/#{src.sub(/\.c$/, '.o')}"
       unless emitted[obj]
-        f.puts "build #{obj}: cc #{src}"
+        order_suffix = lib[:order_deps].empty? ? "" : " || #{lib[:order_deps].join(' ')}"
+        f.puts "build #{obj}: cc #{src}#{order_suffix}"
         f.puts "  cflags = #{lib[:cflags]} #{INCLUDE_FLAGS} #{EXTRA_CFLAGS}" if lib[:cflags]
         emitted[obj] = true
       end

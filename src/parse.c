@@ -322,6 +322,7 @@ static void _lex_char(Parser* p) {
     _skip(p, 1);
   }
   if (_is_eof(p) || *_rest(p) == '\n') {
+    _start_token(p); // behind the backslash
     _unexpected(p);
     return;
   }
@@ -676,14 +677,13 @@ static int32_t _token_id(Parser* p, Token t) {
   return token_id;
 }
 
-// An action unit, 0 if there is none
+// The current token as an action unit, 0 if it is none
 static int32_t _action_unit(Parser* p) {
-  Token t = p->token;
-  if (_eat(p, T_TOK_ID)) {
-    return _token_id(p, t);
+  if (p->token.kind == T_TOK_ID) {
+    return _token_id(p, p->token);
   }
-  if (_eat(p, T_HOOK_ID)) {
-    return -_intern(&p->ps->vpa.hooks, t);
+  if (p->token.kind == T_HOOK_ID) {
+    return -_intern(&p->ps->vpa.hooks, p->token);
   }
   return 0;
 }
@@ -692,6 +692,7 @@ static void _actions(Parser* p, VpaUnit* unit) {
   unit->action_units = darray_new(sizeof(int32_t), 0);
   for (int32_t action_unit; (action_unit = _action_unit(p));) {
     darray_push(unit->action_units, action_unit);
+    _next(p);
   }
 }
 
@@ -830,12 +831,12 @@ static void _ignore_toks(Parser* p) {
 static VpaActionUnits _effects(Parser* p, const char* what) {
   VpaActionUnits effects = darray_new(sizeof(int32_t), 0);
   do {
-    Token t = p->token;
     int32_t effect = _action_unit(p);
     if (!effect || effect <= -HOOK_ID_FIRST_USER) {
-      parse_error(p->ps, t.line, t.col, "expected %s", what);
+      _fail(p, "expected %s", what);
     }
     darray_push(effects, effect);
+    _next(p);
   } while (_eat(p, '|'));
   return effects;
 }

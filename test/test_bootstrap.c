@@ -1,14 +1,9 @@
-// specs/bootstrap.nest through the whole pipeline: the parser generated from it against src/parse.c.
-#include "../src/darray.h"
-#include "../src/lexer.h"
-#include "../src/ll_gen.h"
-#include "../src/post_process.h"
+// The parser generated from specs/bootstrap.nest against src/parse.c: the same sources, content and errors.
 #include "../src/ustr.h"
-#include "../src/vpa_gen.h"
+#include "bootstrap_dump.h"
 #include "rand.h"
 
 #include <assert.h>
-#include <mir-gen.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,135 +16,13 @@
     printf("ok\n");                                                                                                    \
   } while (0)
 
-typedef struct {
-  ParseState ps;
-  MIR_context_t ctx;
-  LexCode lex;
-  LlCode ll;
-  int32_t set_quote; // hook ids
-  int32_t str_check_end;
-} Generated;
-
-typedef struct {
-  const Generated* g;
-  const char* text;
-  int32_t quote;
-} HookData;
-
-static uint32_t _hook(void* data, int32_t hook_id, Span span) {
-  HookData* d = data;
-  int32_t cp = ustr_cp_at(d->text, span.start);
-  if (hook_id == d->g->set_quote) {
-    d->quote = cp;
-  } else if (hook_id == d->g->str_check_end) {
-    return cp == d->quote ? 2 : 1; // = @plain_char | .end
-  }
-  return 0;
-}
-
-static void _generate(Generated* g, const char* text) {
-  ParseState* ps = &g->ps;
-  if (!parse_nest(ps, text) || !post_process(ps)) {
-    printf("\n%s\n", ps->error);
-    exit(1);
-  }
-  g->set_quote = symtab_find(&ps->vpa.hooks, "set_quote");
-  g->str_check_end = symtab_find(&ps->vpa.hooks, "str_check_end");
-  g->ctx = MIR_init();
-  MIR_gen_init(g->ctx);
-  MIR_module_t module = MIR_new_module(g->ctx, "m");
-  VpaFuncs funcs = vpa_gen(g->ctx, &ps->vpa);
-  LlError error;
-  LlTable* table = ll_compile(ps->ll_rules, &error);
-  MIR_item_t expand = ll_gen(g->ctx, table, ps->literals);
-  ll_table_del(table);
-  MIR_finish_module(g->ctx);
-  MIR_load_module(g->ctx, module);
-#define LOAD(name) MIR_load_external(g->ctx, #name, (void*)name)
-  LOAD(lex_next);
-  LOAD(lex_accept);
-  LOAD(lex_holds);
-  LOAD(lex_retreat);
-  LOAD(lex_try);
-  LOAD(lex_feed);
-  LOAD(lex_begin);
-  LOAD(lex_end);
-  LOAD(lex_fail);
-  LOAD(lex_hook);
-  LOAD(lex_undeclared);
-  LOAD(ll_push);
-  LOAD(ll_enter);
-  LOAD(ll_open);
-  LOAD(ll_choose);
-  LOAD(ll_drop);
-  MIR_link(g->ctx, MIR_set_gen_interface, NULL);
-  int32_t token_size = (int32_t)symtab_count(&ps->vpa.tokens);
-  g->lex = (LexCode){
-      .scan = (int64_t (*)(int64_t, int64_t))funcs.scan->addr,
-      .look = (int64_t (*)(int64_t, int64_t))funcs.look->addr,
-      .act = (void (*)(int64_t, int64_t))funcs.act->addr,
-      .eof = (int64_t (*)(int64_t, int64_t))funcs.eof->addr,
-      .hook = _hook,
-  };
-  for (size_t i = 0; i < darray_size(ps->vpa.scopes); i++) {
-    if (strcmp(ps->vpa.scopes[i].name, "main") == 0) {
-      g->lex.main_scope_id = ps->vpa.scopes[i].scope_id;
-    }
-  }
-  g->ll = (LlCode){
-      .expand = (void (*)(int64_t, int64_t, int64_t))expand->addr,
-      .term_size = token_size + (int32_t)darray_size(ps->vpa.scopes) + 1,
-  };
-}
-
-static void _del_generated(Generated* g) {
-  MIR_gen_finish(g->ctx);
-  MIR_finish(g->ctx);
-  parse_state_free(&g->ps);
-}
-
-static TreeErrors _parse(const Generated* g, const char* text) {
-  HookData data = {.g = g, .text = text};
-  Tree* tree = tree_new();
-  uint32_t version = lex_run(&g->lex, &g->ll, tree, text, NULL, (LexUser){.data = &data});
-  TreeErrors errors = tree_errors(tree, version);
-  tree_del(tree);
-  return errors;
-}
-
-static char* _read_bootstrap(void) {
-  FILE* f = fopen("specs/bootstrap.nest", "r");
+static char* _read_file(const char* path, size_t* size) {
+  FILE* f = fopen(path, "rb");
   assert(f);
-  char* text = ustr_from_file(f);
+  char* text = malloc(1 << 20);
+  *size = fread(text, 1, 1 << 20, f);
   fclose(f);
   return text;
-}
-
-static void _print_errors(const Generated* g, TreeErrors errors) {
-  for (size_t i = 0; i < darray_size(errors); i++) {
-    TreeError e = errors[i];
-    size_t token_size = symtab_count(&g->ps.vpa.tokens);
-    printf("  %d-%d %s in %s", e.span.start, e.span.end,
-           e.kind == TREE_REJECTED  ? "rejected"
-           : e.kind == TREE_SKIPPED ? "skipped"
-                                    : "unclosed",
-           g->ps.vpa.scopes[(size_t)e.scope_id - token_size - 1].name);
-    printf(" %s\n", e.term_id <= 0                   ? ""
-                    : (size_t)e.term_id > token_size ? g->ps.vpa.scopes[(size_t)e.term_id - token_size - 1].name
-                                                     : symtab_get(&g->ps.vpa.tokens, e.term_id));
-  }
-}
-
-static void test_reads_itself(void) {
-  Generated g;
-  char* text = _read_bootstrap();
-  _generate(&g, text);
-  TreeErrors errors = _parse(&g, text);
-  _print_errors(&g, errors);
-  assert(darray_size(errors) == 0);
-  darray_del(errors);
-  ustr_del(text);
-  _del_generated(&g);
 }
 
 // What a grammar can't say
@@ -172,28 +45,69 @@ typedef struct {
   int32_t beyond;
 } Counts;
 
-static void _compare(const Generated* g, const char* src, size_t size, Counts* counts) {
+static void _expect_same_content(const ParseState* ps, const Dump* actual) {
+  static Dump expected[DUMP_SIZE];
+  dump_parse_state(expected, ps);
+  for (int32_t i = 0; i < DUMP_SIZE; i++) {
+    if (actual[i].size != expected[i].size || memcmp(actual[i].s, expected[i].s, expected[i].size) != 0) {
+      size_t at = 0;
+      while (at < actual[i].size && at < expected[i].size && actual[i].s[at] == expected[i].s[at]) {
+        at++;
+      }
+      at -= at < 60 ? at : 60;
+      printf("\npart %d differs\nparse.c:\n%.120s\ngenerated:\n%.120s\n", i, expected[i].s + at, actual[i].s + at);
+      exit(1);
+    }
+  }
+}
+
+// parse.c reports a bad `:` or `\{` as a whole. They are scopes in the grammar, so the error is what is wrong inside.
+static void _expect_same_position(const char* expected, Position actual) {
+  Position start;
+  sscanf(expected, "%d:%d", &start.line, &start.col);
+  bool is_inside = strstr(expected, "expected a tag name behind ':'") || strstr(expected, "in \\{...}");
+  if (actual.line != start.line || (is_inside ? actual.col <= start.col : actual.col != start.col)) {
+    printf("\nparse.c: %s\ngenerated: error at %d:%d\n", expected, actual.line, actual.col);
+    exit(1);
+  }
+}
+
+static void _compare(const char* src, size_t size, Counts* counts) {
+  static Dump dumps[DUMP_SIZE];
   char* text = ustr_new(size, src);
   ParseState ps;
   bool ok = parse_nest(&ps, text);
   if (!ok && _is_beyond_grammar(ps.error)) {
     counts->beyond++;
   } else {
-    TreeErrors errors = _parse(g, text);
-    if (ok != (darray_size(errors) == 0)) {
-      printf("\nparse.c: %s\ngenerated:\n", ok ? "ok" : ps.error);
-      _print_errors(g, errors);
-      if (size < 200) {
-        printf("%s\n", src);
-      }
+    Position error = {0};
+    if (dump_generated(dumps, src, size, &error) != ok) {
+      printf("\nparse.c: %s\ngenerated: error at %d:%d\n", ok ? "ok" : ps.error, error.line, error.col);
       exit(1);
     }
-    darray_del(errors);
+    if (ok) {
+      _expect_same_content(&ps, dumps);
+    } else {
+      _expect_same_position(ps.error, error);
+    }
     counts->accepted += ok;
     counts->rejected += !ok;
   }
   parse_state_free(&ps);
   ustr_del(text);
+}
+
+static void test_grammars(void) {
+  Counts counts = {0};
+  const char* paths[] = {"specs/bootstrap.nest", "test/examples/kotlin/grammar.nest",
+                         "test/examples/minilang/grammar.nest", "test/examples/sorry/grammar.nest"};
+  for (size_t i = 0; i < sizeof(paths) / sizeof(paths[0]); i++) {
+    size_t size;
+    char* text = _read_file(paths[i], &size);
+    _compare(text, size, &counts);
+    free(text);
+  }
+  assert(counts.accepted == sizeof(paths) / sizeof(paths[0]));
 }
 
 // The file with a piece removed, copied elsewhere, or replaced by something else.
@@ -211,10 +125,8 @@ static void test_same_language(void) {
       "[[ll]]", "[[ll]]\n", "[[vpa]]\n", "\\n",      "''",
       "\"a\"",  "/a/",      "true",      "%example", "\n%example 'a' .h = ",
   };
-  Generated g;
-  char* text = _read_bootstrap();
-  size_t text_size = (size_t)ustr_bytesize(text);
-  _generate(&g, text);
+  size_t text_size;
+  char* text = _read_file("specs/bootstrap.nest", &text_size);
   Counts counts = {0};
   uint32_t seed = 1;
   char* src = malloc(text_size + 256);
@@ -235,18 +147,17 @@ static void test_same_language(void) {
     memcpy(src, text, start);
     memcpy(src + start, insert, size);
     memcpy(src + start + size, text + end, text_size - end);
-    _compare(&g, src, start + size + text_size - end, &counts);
+    _compare(src, start + size + text_size - end, &counts);
   }
   free(src);
-  ustr_del(text);
-  _del_generated(&g);
+  free(text);
   printf("(%d accepted, %d rejected, %d beyond the grammar) ", counts.accepted, counts.rejected, counts.beyond);
   assert(counts.accepted > 1000 && counts.rejected > 1000);
 }
 
 int main(void) {
   printf("test_bootstrap:\n");
-  RUN(test_reads_itself);
+  RUN(test_grammars);
   RUN(test_same_language);
   printf("all ok\n");
   return 0;

@@ -85,7 +85,10 @@ nest/
 │   ├── test_tree_gen.c       # spec example; random grammars walked with the compiled getters
 │   ├── test_parse.c          # structure, regexp matches, every error, bootstrap.nest, damaged sources
 │   ├── test_post_process.c   # every check, with positions
-│   ├── test_bootstrap.c      # the parser generated from bootstrap.nest vs parse.c
+│   ├── test_bootstrap.c      # the parser generated from bootstrap.nest vs parse.c: content, error positions
+│   ├── boot.c                # the parser generated from bootstrap.nest, build/<mode>/boot.h
+│   ├── bootstrap_dump.c / .h # test helper: ParseState -> text
+│   ├── bootstrap_dump_generated.c # test helper: tree of the generated parser -> the same text
 │   ├── test_nest.c           # runs `nest`, compiles the headers: parse, edit, undo, hooks, errors
 │   ├── test_re.c             # ReRange add/merge/negate/ignore-case, escapes
 │   ├── test_re_ir.c          # runs each op and matches texts, fragments, clone, validate
@@ -120,7 +123,7 @@ nest/
 │
 ├── doc/
 │   ├── nest_syntax.md        # user syntax doc, printed by `nest h`
-│   └── lex_tricks.md         # lexer tips; partly stale
+│   └── lex_tricks.md         # lexer tips
 │
 ├── scripts/
 │   ├── test                  # build, run every test_* binary and the examples
@@ -130,7 +133,7 @@ nest/
 │   ├── amalgamate.rb         # pastes the runtime into one file, for the generated header
 │   └── gen_str_header.rb     # a file as a C array, for `nest` itself
 │
-├── benchmark/                # speed, memory and edits against PackCC and tree-sitter: ruby benchmark/run.rb
+├── benchmark/                # speed, memory and edits against PackCC and tree-sitter, parse.c against its generated twin: ruby benchmark/run.rb
 ├── examples/                 # simple_nest: an interpreter on a generated parser
 └── notes/, images/, out/     # scratch/reference output
 ```

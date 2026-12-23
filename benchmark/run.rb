@@ -22,7 +22,8 @@ TREE_SITTER = "#{VENDOR}/tree-sitter"
 NEST_GRAMMARS = {
   "calc" => "#{ROOT}/grammars/calc.nest",
   "json" => "#{ROOT}/grammars/json.nest",
-  "kotlin" => File.expand_path("../test/examples/kotlin/grammar.nest", ROOT)
+  "kotlin" => File.expand_path("../test/examples/kotlin/grammar.nest", ROOT),
+  "bootstrap" => File.expand_path("../specs/bootstrap.nest", ROOT)
 }
 TREE_SITTER_GRAMMARS = {
   "calc" => "#{ROOT}/grammars/calc.js",
@@ -75,6 +76,8 @@ def setup
   run "unzip", "-qo", "cli.zip", chdir: cli
 end
 
+PARSE_SOURCES = %w[parse aut re re_ir symtab bitset darray ustr ustr_neon ustr_avx xmalloc].map { |name| File.expand_path("../src/#{name}.c", ROOT) }
+
 # --- Build a parser. Each returns [generate command, compile command] ---
 
 # `main` of kotlin.peg expects the default prefix. It isn't called.
@@ -105,6 +108,16 @@ def build(name, grammar)
   FileUtils.mkdir_p dir
   generate, compile = BUILDERS[name].(grammar)
   Parser.new("#{dir}/runner", time_ms(*generate, chdir: dir), time_ms(*compile, chdir: dir))
+end
+
+# nest's own syntax: the parser generated from bootstrap.nest, and src/parse.c. Returns the paths of their runners.
+def build_nest_parsers
+  dir = "#{BUILD}/bootstrap"
+  FileUtils.mkdir_p dir
+  run NEST, "c", NEST_GRAMMARS["bootstrap"], "-p", "bench_lang", chdir: dir
+  run(*CC, "-I.", '-DHEADER="bench_lang.h"', "#{ROOT}/runners/bootstrap.c", "-o", "generated", chdir: dir)
+  run(*CC, *("-mavx2" if RUBY_PLATFORM =~ /x86_64|amd64/), "#{ROOT}/runners/parse.c", *PARSE_SOURCES, "-o", "parse.c", chdir: dir)
+  { "generated" => Parser.new("#{dir}/generated"), "src/parse.c" => Parser.new("#{dir}/parse.c") }
 end
 
 def measure(parser, input) = Result.new(*run(parser.path, input).split(",").map(&:to_f))
@@ -176,6 +189,18 @@ def compare(grammar, input)
   table ["", "MB/s", "memory KB", "edit µs", "generate ms", "compile ms", "binary KB"], rows
 end
 
+def bootstrap
+  say "## .nest files: the parser generated from bootstrap.nest, and src/parse.c", ""
+  inputs = NEST_GRAMMARS.values_at("bootstrap", "kotlin")
+  rows = build_nest_parsers.map do |name, parser|
+    [name] + inputs.flat_map do |input|
+      result = measure(parser, input)
+      [mb_per_s(input, result), result.memory_kb.to_i, result.edit_us.zero? ? "-" : result.edit_us.round]
+    end
+  end
+  table [""] + inputs.flat_map { |input| ["#{File.size(input) / 1000} KB: MB/s", "memory KB", "edit µs"] }, rows
+end
+
 def shapes
   say "## nest, by input", ""
   parsers = Hash.new { |cache, grammar| cache[grammar] = build("nest", grammar) }
@@ -194,3 +219,4 @@ abort "#{NEST} not found, run: ruby config.rb release && ninja" unless File.exec
 setup
 INPUTS.each { |grammar, input| compare(grammar, input) }
 shapes
+bootstrap

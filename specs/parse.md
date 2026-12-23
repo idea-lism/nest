@@ -9,7 +9,8 @@ Parser generator combining visibly pushdown automata (VPA) and an LL(1) parser.
   - whenever a token is created, it is fed to the LL(1) parser for that scope
   - scope isolation lets the parser recover and produce more than one error
 
-`src/parse.c` reads `.nest` source by hand, until nest can bootstrap itself:
+`src/parse.c` reads `.nest` source by hand. nest doesn't use the parser generated from `bootstrap.nest`, since its own
+build would need it first. Tests and benchmarks compare the two.
 
 1. a manual pushdown automaton lexes the source into a scoped token stream
 2. a recursive descent parser parses each scope's token stream
@@ -134,5 +135,6 @@ Semantics (also validated in [post process](post_process.md)):
 Should at least check these cases:
 
 - `/[a-]/`, `/[-a]/` regexp with bad range, should report syntax error
-- The parser generated from `bootstrap.nest` accepts and rejects the same sources.
+- The parser generated from `bootstrap.nest` accepts and rejects the same sources, reads the same content, and finds the
+  first error at the same place. Only for a bad `:` or `\{` it points inside, `parse.c` at the start.
 - Damaged sources end in an error at a place in the source, never in a hang or crash.
