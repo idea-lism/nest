@@ -79,6 +79,7 @@ jobs:
           install: >-
             mingw-w64-clang-x86_64-clang
             mingw-w64-clang-x86_64-ninja
+            diffutils
             ruby
           update: true
       - name: Build and test
