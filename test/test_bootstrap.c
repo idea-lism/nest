@@ -117,13 +117,16 @@ static void test_grammars(void) {
 // The file with a piece removed, copied elsewhere, or replaced by something else.
 static void test_same_language(void) {
   static const char* pieces[] = {
-      "\n",        ",",     " ",     "#",      "/",      "[",       "]",        "{",
-      "}",         "@{",    "\"",    "'",      "\\",     "-",       "=",        "|",
-      "*",         "+",     "?",     "<",      ">",      ":",       ": tag",    "&",
-      "!",         "@x",    ".h",    "x",      "ID",     "EOF",     "*m",       "i/",
-      "\\w",       "[\\d]", "[a-b]", "\\{41}", "\\{ID}", "sorry",   ".begin",   ".end",
-      "é",         "\t",    "(",     ")",      ".",      "%ignore", "[[ll]]",   "[[ll]]\n",
-      "[[vpa]]\n", "\\n",   "''",    "\"a\"",  "/a/",    "true",    "%example", "\n%example 'a' .h = ",
+      "\r",     "\r\n",    "[[ll]]\r\n", "[[vpa]]\r\n", "\n",        ",",
+      " ",      "#",       "/",          "[",           "]",         "{",
+      "}",      "@{",      "\"",         "'",           "\\",        "-",
+      "=",      "|",       "*",          "+",           "?",         "<",
+      ">",      ":",       ": tag",      "&",           "!",         "@x",
+      ".h",     "x",       "ID",         "EOF",         "*m",        "i/",
+      "\\w",    "[\\d]",   "[a-b]",      "\\{41}",      "\\{ID}",    "sorry",
+      ".begin", ".end",    "é",          "\t",          "(",         ")",
+      ".",      "%ignore", "[[ll]]",     "[[ll]]\n",    "[[vpa]]\n", "\\n",
+      "''",     "\"a\"",   "/a/",        "true",        "%example",  "\n%example 'a' .h = ",
   };
   size_t text_size;
   char* text = _read_file("specs/bootstrap.nest", &text_size);

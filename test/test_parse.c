@@ -180,7 +180,7 @@ static const char* _dump(ParseState* ps) {
   return t.text;
 }
 
-static void _expect(const char* src, const char* expected) {
+static void _expect_dump(const char* src, const char* expected) {
   ParseState ps;
   if (!_parse(&ps, src, strlen(src))) {
     printf("\n%s\n%s\n", src, ps.error);
@@ -192,6 +192,22 @@ static void _expect(const char* src, const char* expected) {
     exit(1);
   }
   parse_state_free(&ps);
+}
+
+// The same with \r\n
+static void _expect(const char* src, const char* expected) {
+  _expect_dump(src, expected);
+  char crlf[4096];
+  size_t size = 0;
+  for (const char* c = src; *c; c++) {
+    assert(size + 3 < sizeof(crlf));
+    if (*c == '\n') {
+      crlf[size++] = '\r';
+    }
+    crlf[size++] = *c;
+  }
+  crlf[size] = '\0';
+  _expect_dump(crlf, expected);
 }
 
 static void test_vpa(void) {

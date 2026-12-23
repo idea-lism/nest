@@ -35,7 +35,7 @@ main = {
 # a comma is the same as a line break: [@a, @b]
 *noise = {
   *blanks
-  /[\n,]+/ @nl
+  /[\r\n,]+/ @nl
 }
 
 *directive_keywords = @{
@@ -48,7 +48,7 @@ main = {
   "|"
 }
 
-vpa = /\s*\[\[vpa\]\]\n/ .begin {
+vpa = /\[\[vpa\]\]\r?\n/ .begin {
   "" &/\[\[ll\]\]/ .end
   *directive_keywords
   *vpa_commons
@@ -92,7 +92,7 @@ lit_scope = "@{" .begin {
   "*"
 }
 
-ll = /\s*\[\[ll\]\]\n/ .begin {
+ll = /\[\[ll\]\]\r?\n/ .begin {
   "=" @ll_assign
   "sorry" @ll_sorry
   *ll_commons

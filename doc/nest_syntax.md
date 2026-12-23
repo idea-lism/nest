@@ -75,7 +75,7 @@ nest p lang.nest < input.txt     # print the tree of an input
 nest c lang.nest -p lang         # write lang.h
 ```
 
-`#` starts a comment. A comma is the same as a line break: `sign = [@plus, @minus]`.
+`#` starts a comment. A comma is the same as a line break: `sign = [@plus, @minus]`. Lines end with `\n` or `\r\n`.
 
 `nest r` prints the complete grammar of `.nest` files, in its own syntax.
 

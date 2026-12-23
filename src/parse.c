@@ -162,7 +162,7 @@ static void _unexpected(Parser* p) {
   }
 }
 
-// Skip spaces and comments. True if a T_NL follows: line breaks or commas.
+// Skip spaces and comments. True if a T_NL follows: line breaks, also \r\n, or commas.
 static bool _lex_noise(Parser* p) {
   while (*_rest(p) == ' ' || *_rest(p) == '\t') {
     _skip(p, 1);
@@ -173,10 +173,10 @@ static bool _lex_noise(Parser* p) {
     }
   }
   _start_token(p);
-  if (!_is_one_of(*_rest(p), "\n,")) {
+  if (!_is_one_of(*_rest(p), "\r\n,")) {
     return false;
   }
-  while (_is_one_of(*_rest(p), "\n,")) {
+  while (_is_one_of(*_rest(p), "\r\n,")) {
     _read_cp(p);
   }
   p->token.kind = T_NL;
@@ -188,14 +188,20 @@ static void _lex_quote(Parser* p) {
   _token(p, T_STR, 1);
 }
 
+// `[[vpa]]` or `[[ll]]`, alone on its line
+static bool _is_section(const char* s, const char* name) {
+  size_t size = strlen(name);
+  return _starts_with(s, name) && (s[size] == '\n' || _starts_with(s + size, "\r\n"));
+}
+
 static void _lex_main(Parser* p) {
   if (_lex_noise(p)) {
     return;
   }
   const char* s = _rest(p);
-  if (_starts_with(s, "[[vpa]]\n")) {
+  if (_is_section(s, "[[vpa]]")) {
     _token(p, T_VPA, 7);
-  } else if (_starts_with(s, "[[ll]]\n")) {
+  } else if (_is_section(s, "[[ll]]")) {
     _token(p, T_LL, 6);
   } else if (_is_eof(p)) {
     _token(p, T_END, 0);
