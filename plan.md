@@ -25,8 +25,7 @@ Each subsystem goes through the same three steps, never skipping:
 
 - **Removed already:** PEG backend, LLVM IR backend, token tree, `nest` CLI, coloring, memtab, header_writer, dead specs.
 - **Built and green:** `ustr`, `darray`, `bitset`, `symtab`, `xmalloc`, `re`, `re_ir`, `aut`, plus their tests. `ninja` succeeds.
-- **Dormant, kept as reference:** `src/g4.c`, `src/g4.nest`.
-- **Stale:** `specs/g4.md`, `doc/lex_tricks.md`. Old binaries in `build/*/` still get picked up by `scripts/test` and abort.
+- **Stale:** `doc/lex_tricks.md`. Old binaries in `build/*/` still get picked up by `scripts/test` and abort.
 - **Missing:** runtime source, generators (`vpa_gen`, LL(1)), CLI. `codegen.c` only has the MIR → C step.
 
 ## Target architecture (end state)
@@ -40,7 +39,7 @@ Each subsystem goes through the same three steps, never skipping:
          → runtime: embedded C (token streaming, parse stack, errors)
 ```
 
-Survive: ustr/darray/bitset/symtab/xmalloc, re + re_ir, aut minus codegen, vpa core, parse + post_process cores, g4 (retargeted).
+Survive: ustr/darray/bitset/symtab/xmalloc, re + re_ir, aut minus codegen, vpa core, parse + post_process cores.
 
 ## Phases
 
@@ -50,9 +49,7 @@ State legend: `[ ] todo · [~] in progress · [x] done · [!] blocked (design de
 
 #### P0 — Clean the tree `[ ]`
 - Delete stale build output (`rm -rf build`) so `scripts/test` stops running removed binaries; stale `.ll` / generated headers go with it.
-- Delete stale specs: `g4.md` (18K of old case-law; rewrite from design).
 - Delete the stale part of `doc/lex_tricks.md`, "Hooks" — it describes the PEG/clang world. Trial runs stay.
-- Keep `src/g4.c` + `g4.nest` as dormant fixtures for later phases. Do not build or repair them.
 - Keep `.tmp/reports/parser_stack.md` and `codegen_stack.md` until their phases land.
 
 Accept: no live spec/doc mentions `irwriter`, `peg_*`, `clang`, `token_tree`, `memtab`, `coloring`; `ruby config.rb debug && ninja && scripts/test debug` green from a clean tree.
@@ -74,10 +71,9 @@ Write, from the target design, not from old code:
 - `ll.md` — interface drafted. FIRST/FOLLOW analysis, conflict = compile error, parse program / token streaming, recovery.
 - `tree.md` — drafted.
 - `cli.md`, `example_test.md` — done.
-- `g4.md` — slim to the mapping key ideas to the LL(1) form.
 - `doc/nest_syntax.md` — done.
 
-Blocked until the user settles: runtime interface, syntax tweaks, g4 emission target. Record answers in the spec itself; do not guess.
+Blocked until the user settles: runtime interface, syntax tweaks. Record answers in the spec itself; do not guess.
 
 Accept: spec set complete; a reader can implement the backend from specs alone; no references to removed machinery.
 
@@ -102,11 +98,9 @@ Rebuild nest itself with its own output: no clang, `nest_lex` generated at build
 
 Accept: nest builds from source with only cc; bootstrap grammar parses itself.
 
-#### P6 — g4 retarget + kotlin `[!]` (blocked: P4, g4 emission target)
-Emission half of `g4.c` targets the LL(1) form; regenerate the kotlin grammar. Compile and run it, or consciously drop it.
-
-Kotlin is done by hand (`test/examples/kotlin`): 119 of the 174 official parser rules are not LL(1), and context moves into scopes of the lexer.
-Open: whether an importer is still worth it.
+#### P6 — kotlin `[x]`
+Done by hand (`test/examples/kotlin`): 119 of the 174 official parser rules are not LL(1), and context moves into scopes of the lexer.
+The `.g4` importer is dropped: such rules need a redesign, not a translation.
 
 #### P7 — Fixtures, tests, benchmarks `[x]`
 Done: `examples/simple_nest`, `scripts/test_examples`, `benchmark/run.rb`.

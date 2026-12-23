@@ -10,7 +10,7 @@ Implementations must follow specs. Specs are the user's area: propose changes, d
 
 ## Current state
 
-Refactor in progress. The old LLVM IR and PEG backends are removed. All commands of `nest` work on the new pipeline. `src/g4.c` and `src/g4.nest` still target PEG and are not built.
+Refactor in progress. The old LLVM IR and PEG backends are removed. All commands of `nest` work on the new pipeline.
 
 ## Project tree
 
@@ -57,9 +57,7 @@ nest/
 │   ├── ustr_avx.c            # AVX2 UTF-8 validation
 │   ├── ustr_naive.c          # portable UTF-8 validation (used by tests)
 │   ├── ustr_intern.h         # shared interface for ustr backends
-│   ├── xmalloc.c / xmalloc.h # abort-on-OOM wrappers and leak tracing
-│   ├── g4.c                  # ANTLR .g4 -> .nest importer driver; not built yet
-│   └── g4.nest               # Nest grammar for .g4 input; not built yet
+│   └── xmalloc.c / xmalloc.h # abort-on-OOM wrappers and leak tracing
 │
 ├── test/
 │   ├── bench_ustr.c          # ustr throughput benchmark
@@ -114,8 +112,7 @@ nest/
 │   ├── bootstrap.nest        # grammar reference, LL(1) syntax
 │   ├── building.md           # build conventions
 │   ├── cli.md                # `nest` CLI
-│   ├── example_test.md       # end-to-end test contract
-│   └── g4.md                 # .g4 importer design; deferred
+│   └── example_test.md       # end-to-end test contract
 │
 ├── doc/
 │   ├── nest_syntax.md        # user syntax doc, printed by `nest h`
