@@ -1,38 +1,25 @@
 ------
-@nl "\x0a"
-@package "package"
-@identifier "demo"
-@nl "\x0a"
-@import "import"
-@identifier "demo"
-@dot "."
-@identifier "Foo"
-@nl "\x0a"
+@sep "// comments and spaces are hidden by lexer; newlines separate file parts\x0a"
+  @identifier "demo"
+@sep "\x0a"
+  @identifier "demo"
+  @dot "."
+  @identifier "Foo"
+@sep "\x0a"
 ------
 main
-  file
-    file_rest
-      nl_star
-        nl
-          @nl
-      package_decl
-        @package
-        qualified_name
-          simple_id
-            @identifier
-        semi
-          @nl
-          nl_star
-      import_decl
-        @import
-        qualified_name
-          simple_id
-            @identifier
-          op_dot
-            @dot
-          simple_id
-            @identifier
-        semi
-          @nl
-          nl_star
-      nl_star
+  next_top_level
+    @sep
+    top_level
+      package_header
+        @identifier
+  next_top_level
+    @sep
+    top_level
+      import_header
+        @identifier
+        next_import
+          @dot
+          @identifier
+  next_top_level
+    @sep

@@ -1,0 +1,34 @@
+# Branches that begin the same way: nest takes out what neighbours share. The tree stays as written.
+[[vpa]]
+main = {
+  *symbols
+  /[a-z]\w*/ @name
+  /\d+/ @number
+  /\s+/
+  EOF .end
+}
+*symbols = @{
+  "="
+  "("
+  ")"
+  ","
+  ";"
+  "var"
+  ":"
+  "."
+}
+[[ll]]
+main = stmt*
+stmt = [
+  "var" @name ":" @name "=" value ";" : typed
+  "var" @name "=" value ";" : inferred
+  "var" @name ";" : declared
+  @name* ";" : words
+  @name* "=" value ";" : assign
+  value ";" : single
+]
+value = [
+  @number "." @number : decimal
+  @number : integer
+  "(" value*<","> ")" : tuple
+]

@@ -229,7 +229,9 @@ static void _add_group(Gen* g, LlUnit* unit) {
   g->choice_bitsize += ll_group_bitsize(unit);
   for (size_t i = 0; i < darray_size(unit->branches); i++) {
     memcpy(g->used, before, name_size * sizeof(int32_t));
-    darray_push(g->tag_ids, unit->branches[i].tag_id);
+    if (unit->branches[i].tag_id) {
+      darray_push(g->tag_ids, unit->branches[i].tag_id);
+    }
     _add_units(g, unit->branches[i].units);
     for (size_t j = 0; j < name_size; j++) {
       after[j] = g->used[j] > after[j] ? g->used[j] : after[j];
@@ -376,8 +378,10 @@ static void _load_group(Gen* g, LlUnit* unit, int32_t depth) {
       _indent(g, depth);
       fprintf(g->out, "case %zu:\n", i);
     }
-    _indent(g, depth + 1);
-    fprintf(g->out, "node.is.%s = true;\n", symtab_get(g->tags, branch->tag_id));
+    if (branch->tag_id) {
+      _indent(g, depth + 1);
+      fprintf(g->out, "node.is.%s = true;\n", symtab_get(g->tags, branch->tag_id));
+    }
     _load_units(g, branch->units, depth + 1);
     if (bitsize) {
       _indent(g, depth + 1);

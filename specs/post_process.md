@@ -45,6 +45,24 @@ foo = a [
 
 Tags become C identifiers in the generated header, so they must be valid identifiers and not C keywords (`src/c_keyword.c`).
 
+### ll: extract common prefixes
+
+`void pp_extract_prefixes(ParseState* ps);`
+
+Neighbouring branches that begin with the same units become one branch, the rest goes to a nested group:
+
+```conf
+stmt = [
+  @name "=" expr : assign   # [
+  @name "(" expr ")" : call #   @name [ "=" expr : assign | "(" expr ")" : call ]
+  @number                   #   @number
+]                           # ]
+```
+
+- Units are the same if symbol, multiplier and separator are. Rules are not looked into, since they are nodes of the tree.
+- Only neighbours: a branch between them comes first if it matches too.
+- The user doesn't see it: same tags, same fields, same tree. The new branch has no tag.
+
 ### ll rule validity
 
 `bool pp_validate_ll_rules(ParseState* ps);`
@@ -77,17 +95,22 @@ For each rule, compute nullable, FIRST and FOLLOW.
 
 - A `main` scope must exist, and must contain an `EOF` line.
 - No repeated scope names.
-- `main` has no leader and can't be called.
+- `main` has no leader. A scope without a leader can't be called.
+- A lookahead can only name a scope without a leader, and not `main`.
+- A trial run must not start itself again before it has read anything.
 - `.begin` is only for the leader of a scope.
 - At most one `EOF` line per scope. It consumes nothing, so it needs `.end` or `.fail`.
-- Every scope except `main` must have a `.begin` (or a user hook producing the `.begin` effect).
+- Every scope with a leader must have a `.begin` (or a user hook producing the `.begin` effect).
 - Every scope must have one or more `.end` (or a user hook producing the `.end` effect).
 - A leading `re` / `re_str` / `re_frag_id` before the scope bracket must match at least one character.
 - Inside `{ ... }`, after macro expansion, at most one `re` / `re_str` / `re_frag_id` may be empty.
   - An empty branch is a fallback action; the following action must be `.end` or `.fail`.
-- After macro expansion, a scope has at most 64 lines with a lookahead (`AUT_MAX_CONDITIONALS`). Plain lines are not limited.
+- After macro expansion, a scope has at most 64 lines with a lookahead (`AUT_MAX_CONDITIONALS`), called leaders included. Plain lines are not limited.
 - Actions on a scope call are an error, e.g. `foo @x` inside a scope: only the called scope's own actions run.
-- Report scopes unreachable from `main`.
+- Report scopes unreachable from `main`, by calls and lookaheads.
+
+`bool pp_is_recursive_trial(ParseState* ps, VpaScope* scope);` is for a warning: the trial run can start itself again, so
+nested ones may take exponential time ([vpa](vpa.md)).
 
 ### vpa & ll
 
@@ -95,6 +118,7 @@ For each rule, compute nullable, FIRST and FOLLOW.
 
 - If a VPA scope has a same-name LL(1) rule, set `VpaScope.has_parser = true`.
 - For the `main` scope, `has_parser` must be true.
+- A scope for trial runs can't have a rule: it gives no tokens.
 - For every VPA scope whose same-name LL(1) rule is not `sorry`, `used_set` must equal `emit_set` of that VPA scope.
   - `emit_set` contains tokens and scopes. Expand scopes that have no mapped LL(1) rule.
     - Exclude ignored tokens.
@@ -106,6 +130,13 @@ For each rule, compute nullable, FIRST and FOLLOW.
     1. VPA `foo = /.../ { @a ... }`, `bar = /.../ { @b ... foo ... }`: `bar.emit_set = { @b, foo }`.
     2. LL(1) `foo = @a`, `baz = @c?`, `bar = foo @b baz`, with `baz` not a scope: `bar.used_set = { @b, @c, foo }`.
     3. The sets differ, so report that the VPA and LL(1) definitions do not agree.
+
+### examples
+
+`bool pp_check_examples(ParseState* ps);`
+
+- `true` needs a hook that is used behind `&` or `!` and has no `%effect`. Effects must be in the `%effect` of the hook.
+- One example per hook and text.
 
 ### Acceptance criteria
 

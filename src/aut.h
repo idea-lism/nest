@@ -32,3 +32,8 @@ void aut_action(Aut* dfa, int32_t state, int32_t action_id);
 void aut_conditional(Aut* dfa, int32_t action_id);
 void aut_optimize(Aut* dfa);
 int32_t aut_dfa_nstates(Aut* dfa);
+
+typedef struct {
+  Aut* aut;                  // optimized
+  const int32_t* action_ids; // what its action ids stand for, [0] = 0. NULL = they are fine.
+} AutInput;

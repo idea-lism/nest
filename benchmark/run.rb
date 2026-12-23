@@ -1,247 +1,196 @@
-# frozen_string_literal: true
+# benchmark/spec.md
+# Usage: ruby benchmark/run.rb
+# Needs build/release/nest. Prints markdown, and writes it to benchmark/results/report.md.
 
-# benchmark/run.rb — main orchestrator.
-# Subcommands: setup, gen, internal, compare, report, all
+require 'csv'
+require 'fileutils'
+require 'json'
+require 'open3'
 
-require_relative "common"
-include BenchmarkCommon
+ROOT = __dir__
+NEST = File.expand_path("../build/release/nest", ROOT)
+VENDOR = "#{ROOT}/vendor"
+BUILD = "#{ROOT}/build"
+CC = [*(ENV["CC"] || "cc").split, "-O2", "-std=c23", "-w"]
 
-CC = "xcrun clang"
+PACKCC_VERSION = "v3.1.0"
+TREE_SITTER_VERSION = "v0.27.3"
+TREE_SITTER_JSON_VERSION = "v0.24.8"
+TREE_SITTER_KOTLIN_VERSION = "v1.1.0"
 
-# ---------- setup ----------
+TREE_SITTER = "#{VENDOR}/tree-sitter"
+NEST_GRAMMARS = {
+  "calc" => "#{ROOT}/grammars/calc.nest",
+  "json" => "#{ROOT}/grammars/json.nest",
+  "kotlin" => File.expand_path("../test/examples/kotlin/grammar.nest", ROOT)
+}
+TREE_SITTER_GRAMMARS = {
+  "calc" => "#{ROOT}/grammars/calc.js",
+  "json" => "#{VENDOR}/tree-sitter-json/grammar.js",
+  "kotlin" => "#{VENDOR}/tree-sitter-kotlin/grammar.js"
+}
+TREE_SITTER_SCANNERS = { "kotlin" => "#{VENDOR}/tree-sitter-kotlin/src/scanner.c" }
+INPUTS = %w[calc.txt json.json kotlin.kt].to_h { |file| [File.basename(file, ".*"), "#{ROOT}/inputs/compare/#{file}"] }
 
-def cmd_setup
-  load File.join(ROOT, "setup.rb")
+def run(*cmd, chdir: ROOT)
+  out, err, status = Open3.capture3(*cmd, chdir: chdir)
+  abort "#{cmd.join(' ')}\n#{out}#{err}" unless status.success?
+  out
 end
 
-# ---------- gen ----------
-
-def cmd_gen
-  load File.join(INPUTS_DIR, "gen_inputs.rb")
-end
-
-# ---------- internal ----------
-
-def cmd_internal
-  require_relative "internal/run_internal"
-  run_internal
-end
-
-# ---------- compare ----------
-
-def build_nest_compare(grammar, build_dir)
-  info = GRAMMARS.fetch(grammar)
-  prefix = "bench_#{grammar}"
-  ensure_dirs(build_dir)
-
-  compile_ms = timed_command(
-    NEST_BIN, "c", info[:nest_grammar], "-p", prefix, "-m", "shared",
-    chdir: build_dir
-  )
-
-  runner_erb = File.join(RUNNERS_DIR, "nest_runner.c.erb")
-  rendered = ERB.new(File.read(runner_erb), trim_mode: "-").result_with_hash(prefix: prefix)
-  File.write(File.join(build_dir, "runner.c"), rendered)
-
-  build_ms = timed_command(
-    "#{CC} -O2 -std=c23 runner.c #{prefix}.ll -o runner",
-    chdir: build_dir
-  )
-
-  bin = File.join(build_dir, "runner")
-  bin_bytes = File.size(bin)
-  { bin: bin, compile_ms: compile_ms.round(1), build_ms: build_ms.round(1), binary_bytes: bin_bytes }
-end
-
-def build_packcc_compare(grammar, build_dir)
-  info = GRAMMARS.fetch(grammar)
-  prefix = grammar # packcc uses grammar name as prefix
-  ensure_dirs(build_dir)
-
-  # packcc generate
-  compile_ms = timed_command(
-    PACKCC_BIN, "-o", "parser", info[:packcc_grammar],
-    chdir: build_dir
-  )
-
-  # We need to strip the embedded main() from parser.c for linking with our runner.
-  # PackCC puts main() after the %% marker; we compile parser.c with -DPACKCC_RUNNER_SKIP_MAIN
-  # PackCC's generated parser.c contains main(). Compile it as .o with -Dmain
-  # renamed, then link separately with our runner.
-  runner_src = File.join(RUNNERS_DIR, "packcc_runner.c")
-
-  build_ms = timed_command(
-    "#{CC} -O2 -Dmain=_packcc_original_main -Dpcc_create=#{prefix}_create -Dpcc_parse=#{prefix}_parse -Dpcc_destroy=#{prefix}_destroy -DPACKCC_PREFIX=#{prefix} -c parser.c -o parser.o && " \
-    "#{CC} -O2 -DPACKCC_PREFIX=#{prefix} #{runner_src} parser.o -o runner",
-    chdir: build_dir
-  )
-
-  bin = File.join(build_dir, "runner")
-  bin_bytes = File.size(bin)
-  { bin: bin, compile_ms: compile_ms.round(1), build_ms: build_ms.round(1), binary_bytes: bin_bytes }
-end
-
-def build_treesitter_compare(grammar, build_dir)
-  info = GRAMMARS.fetch(grammar)
-  ts_dir = info[:tree_sitter_dir]
-  lang = info[:tree_sitter_lang]
-  lang_fn = "tree_sitter_#{lang}"
-  ensure_dirs(build_dir)
-
-  # tree-sitter generate (if grammar.js exists and src/parser.c doesn't, or always regenerate)
-  grammar_js = File.join(ts_dir, "grammar.js")
-  parser_c = File.join(ts_dir, "src", "parser.c")
-  scanner_c = File.join(ts_dir, "src", "scanner.c")
-
-  compile_ms = 0.0
-  if File.exist?(grammar_js)
-    compile_ms = timed_command("tree-sitter", "generate", chdir: ts_dir)
+# Milliseconds, the median of 3
+def time_ms(*cmd, chdir:)
+  times = Array.new(3) do
+    start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    run(*cmd, chdir: chdir)
+    (Process.clock_gettime(Process::CLOCK_MONOTONIC) - start) * 1000
   end
-
-  runner_src = File.join(RUNNERS_DIR, "treesitter_runner.c")
-  ts_cflags = tree_sitter_cflags
-
-  src_files = [runner_src, parser_c]
-  src_files << scanner_c if File.exist?(scanner_c)
-
-  build_ms = timed_command(
-    "#{CC} -O2 -DLANG_FN=#{lang_fn} " \
-    "#{src_files.join(' ')} " \
-    "-I#{File.join(ts_dir, 'src')} " \
-    "#{ts_cflags.join(' ')} " \
-    "-o runner",
-    chdir: build_dir
-  )
-
-  bin = File.join(build_dir, "runner")
-  bin_bytes = File.size(bin)
-  { bin: bin, compile_ms: compile_ms.round(1), build_ms: build_ms.round(1), binary_bytes: bin_bytes }
+  times.sort[1]
 end
 
-FRAMEWORKS = {
-  "nest"        => method(:build_nest_compare),
-  "packcc"      => method(:build_packcc_compare),
-  "tree-sitter" => method(:build_treesitter_compare)
-}.freeze
+# --- Competitors ---
 
-def cmd_compare
-  ensure_dirs(BUILD_DIR, RESULTS_DIR)
-  csv_path = File.join(RESULTS_DIR, "compare.csv")
-  rows = []
+def clone(repo, version)
+  dir = "#{VENDOR}/#{File.basename(repo)}"
+  run "git", "clone", "-q", "--depth", "1", "--branch", version, "https://github.com/#{repo}.git", dir unless Dir.exist?(dir)
+end
 
-  GRAMMARS.each do |grammar, info|
-    input_path = info[:compare_input]
-    unless File.exist?(input_path)
-      puts "SKIP #{grammar}: no comparison input at #{input_path}"
-      next
-    end
-    size_bytes = File.size(input_path)
+def setup
+  FileUtils.mkdir_p VENDOR
+  clone "arithy/packcc", PACKCC_VERSION
+  clone "tree-sitter/tree-sitter", TREE_SITTER_VERSION
+  clone "tree-sitter/tree-sitter-json", TREE_SITTER_JSON_VERSION
+  clone "tree-sitter-grammars/tree-sitter-kotlin", TREE_SITTER_KOTLIN_VERSION
+  run(*CC, "#{VENDOR}/packcc/src/packcc.c", "-o", "#{VENDOR}/packcc/packcc") unless File.exist?("#{VENDOR}/packcc/packcc")
+  # as its own build does, once: the library is not part of the build time
+  run(*CC, "-I#{TREE_SITTER}/lib/include", "-I#{TREE_SITTER}/lib/src", "-c", "#{TREE_SITTER}/lib/src/lib.c", "-o", "#{VENDOR}/tree-sitter.o")
+  cli = "#{VENDOR}/tree-sitter-cli"
+  return if File.exist?("#{cli}/tree-sitter")
 
-    FRAMEWORKS.each do |fw_name, builder|
-      build_dir = File.join(BUILD_DIR, "compare", grammar, fw_name)
-      puts "==> #{fw_name}/#{grammar}"
+  FileUtils.mkdir_p cli
+  os = RUBY_PLATFORM.include?("darwin") ? "macos" : "linux"
+  arch = RUBY_PLATFORM =~ /arm64|aarch64/ ? "arm64" : "x64"
+  url = "https://github.com/tree-sitter/tree-sitter/releases/download/#{TREE_SITTER_VERSION}/tree-sitter-cli-#{os}-#{arch}.zip"
+  run "curl", "-sfL", "-o", "cli.zip", url, chdir: cli
+  run "unzip", "-qo", "cli.zip", chdir: cli
+end
 
-      begin
-        result = builder.call(grammar, build_dir)
-        iters = adaptive_iterations(result[:bin], input_path)
-        out, rss_kb, = run_with_rss([result[:bin], input_path, iters.to_s])
-        csv_line = out.strip.lines.last&.strip || ""
-        parse_us = csv_line.split(",").first.to_f
-        throughput = size_bytes / (parse_us / 1e6) / 1e6
+# --- Build a parser. Each returns [generate command, compile command] ---
 
-        row = {
-          "framework"    => fw_name,
-          "grammar"      => grammar,
-          "input"        => File.basename(input_path),
-          "size_bytes"   => size_bytes,
-          "parse_us"     => parse_us.round(1),
-          "throughput_mbs" => throughput.round(2),
-          "rss_kb"       => rss_kb ? rss_kb.round(1) : "",
-          "compile_ms"   => result[:compile_ms],
-          "build_ms"     => result[:build_ms],
-          "binary_bytes" => result[:binary_bytes]
-        }
-        rows << row
-        puts "  #{parse_us.round(1)} µs, #{throughput.round(1)} MB/s, RSS #{rss_kb&.round(0)} KB"
-      rescue StandardError => e
-        $stderr.puts "  FAIL #{fw_name}/#{grammar}: #{e.message}"
-      end
-    end
-  end
+# `main` of kotlin.peg expects the default prefix. It isn't called.
+PACKCC_MAIN = %w[context_t create parse destroy].map { |name| "-Dpcc_#{name}=LANG(#{name})" }
 
-  if rows.any?
-    headers = rows.first.keys
-    File.open(csv_path, "w") do |f|
-      f.puts(headers.join(","))
-      rows.each { |r| f.puts(headers.map { |h| r[h] }.join(",")) }
-    end
-    puts "  wrote #{csv_path}"
+BUILDERS = {
+  "nest" => ->(grammar) {
+    [[NEST, "c", NEST_GRAMMARS[grammar], "-p", "bench_lang"],
+     [*CC, "-I.", '-DHEADER="bench_lang.h"', "#{ROOT}/runners/nest.c", "-o", "runner"]]
+  },
+  "PackCC" => ->(grammar) {
+    [["#{VENDOR}/packcc/packcc", "-o", "parser", "#{ROOT}/grammars/#{grammar}.peg"],
+     [*CC, "-I.", '-DPARSER="parser.c"', "-DLANG(name)=#{grammar}_##name", *PACKCC_MAIN, "#{ROOT}/runners/packcc.c", "-o", "runner"]]
+  },
+  "tree-sitter" => ->(grammar) {
+    [["#{VENDOR}/tree-sitter-cli/tree-sitter", "generate", "--js-runtime", "native", "-o", "src", TREE_SITTER_GRAMMARS[grammar]],
+     [*CC, "-I#{TREE_SITTER}/lib/include", "-Isrc", "-DLANG=tree_sitter_#{grammar}", "#{ROOT}/runners/tree_sitter.c",
+      "src/parser.c", *TREE_SITTER_SCANNERS[grammar], "#{VENDOR}/tree-sitter.o", "-o", "runner"]]
+  }
+}
+
+Parser = Struct.new(:path, :generate_ms, :compile_ms)
+Result = Struct.new(:parse_us, :memory_kb, :edit_us)
+
+def build(name, grammar)
+  dir = "#{BUILD}/#{name}/#{grammar}"
+  FileUtils.rm_rf dir
+  FileUtils.mkdir_p dir
+  generate, compile = BUILDERS[name].(grammar)
+  Parser.new("#{dir}/runner", time_ms(*generate, chdir: dir), time_ms(*compile, chdir: dir))
+end
+
+def measure(parser, input) = Result.new(*run(parser.path, input).split(",").map(&:to_f))
+
+# --- Inputs of different shapes, for nest only ---
+
+def number(rng) = rng.rand(1..99999).to_s
+
+def nested_sum(rng, depth) = depth == 0 ? number(rng) : "(#{nested_sum(rng, depth - 1)} + #{number(rng)})"
+
+def json_value(rng, depth)
+  case rng.rand(depth > 0 ? 6 : 4)
+  when 0 then rng.rand(-9999..9999)
+  when 1 then "str_#{number(rng)}"
+  when 2 then rng.rand(2) == 0
+  when 3 then nil
+  when 4 then Array.new(rng.rand(8)) { json_value(rng, depth - 1) }
+  when 5 then Array.new(rng.rand(6)) { |i| ["f#{i}", json_value(rng, depth - 1)] }.to_h
   end
 end
 
-# ---------- report ----------
+# Each makes a part, parts are joined up to the size.
+SHAPES = [
+  ["calc", "one long sum", "", " + ", "\n", ->(rng) { number(rng) }],
+  ["calc", "100 nested ( )", "", "\n", "\n", ->(rng) { nested_sum(rng, 100) }],
+  ["json", "array of numbers", "[", ",", "]", ->(rng) { number(rng) }],
+  ["json", "100 nested objects", "[", ",", "]", ->(rng) { '{"a":' * 100 + number(rng) + "}" * 100 }],
+  ["json", "mixed values", "[", ",", "]", ->(rng) { JSON.generate(json_value(rng, 6)) }]
+]
+SIZES = { "10 KB" => 10_000, "1 MB" => 1_000_000 }
 
-def cmd_report
-  # Internal report
-  require_relative "internal/run_internal"
-  report_internal
-
-  # Comparison report
-  csv_path = File.join(RESULTS_DIR, "compare.csv")
-  rows = csv_rows(csv_path)
-  return if rows.empty?
-
-  md_path = File.join(RESULTS_DIR, "compare_report.md")
-  lines = ["# Comparison Benchmark Report\n\n"]
-
-  by_grammar = rows.group_by { |r| r["grammar"] }
-  by_grammar.each do |grammar, grammar_rows|
-    lines << "## #{grammar}\n\n"
-    lines << "| Framework | Parse µs | MB/s | RSS KB | Compile ms | Build ms | Binary KB |\n"
-    lines << "|-----------|----------|------|--------|------------|----------|-----------|\n"
-    grammar_rows.each do |r|
-      bin_kb = r["binary_bytes"].to_i / 1024
-      lines << "| #{r['framework']} | #{r['parse_us']} | #{r['throughput_mbs']} | #{r['rss_kb']} | #{r['compile_ms']} | #{r['build_ms']} | #{bin_kb} |\n"
-    end
-    lines << "\n"
+def shape_input(shape, size)
+  _, _, opening, separator, closing, part = shape
+  rng = Random.new(42)
+  parts = []
+  total = 0
+  while total < size
+    parts << part.(rng)
+    total += parts.last.size + separator.size
   end
-
-  File.write(md_path, lines.join)
-  puts "  wrote #{md_path}"
+  path = "#{BUILD}/input"
+  File.write path, opening + parts.join(separator) + closing
+  path
 end
 
-# ---------- summary ----------
+# --- Report ---
 
-def cmd_summary
-  load File.join(ROOT, "summary.rb")
+FileUtils.mkdir_p "#{ROOT}/results"
+REPORT = File.open("#{ROOT}/results/report.md", "w")
+
+def say(*lines) = [$stdout, REPORT].each { |out| out.puts lines }
+
+def mb_per_s(input, result) = (File.size(input) / result.parse_us).round(1)
+
+def table(headers, rows)
+  say "| #{headers.join(' | ')} |", "|#{'---|' * headers.size}"
+  rows.each { |row| say "| #{row.join(' | ')} |" }
+  say ""
 end
 
-# ---------- all ----------
-
-def cmd_all
-  cmd_gen
-  cmd_internal
-  cmd_compare
-  cmd_report
-  cmd_summary
+def compare(grammar, input)
+  say "## #{File.basename(input)}, #{File.size(input) / 1000} KB", ""
+  rows = BUILDERS.keys.map do |name|
+    parser = build(name, grammar)
+    result = measure(parser, input)
+    [name, mb_per_s(input, result), result.memory_kb.to_i, name == "PackCC" ? "-" : result.edit_us.round, parser.generate_ms.round,
+     parser.compile_ms.round, File.size(parser.path) / 1000]
+  end
+  table ["", "MB/s", "memory KB", "edit µs", "generate ms", "compile ms", "binary KB"], rows
 end
 
-# ---------- main ----------
-
-COMMANDS = {
-  "setup"    => method(:cmd_setup),
-  "gen"      => method(:cmd_gen),
-  "internal" => method(:cmd_internal),
-  "compare"  => method(:cmd_compare),
-  "report"   => method(:cmd_report),
-  "summary"  => method(:cmd_summary),
-  "all"      => method(:cmd_all)
-}.freeze
-
-cmd = ARGV[0]
-unless cmd && COMMANDS.key?(cmd)
-  $stderr.puts "usage: ruby benchmark/run.rb <#{COMMANDS.keys.join('|')}>"
-  exit 1
+def shapes
+  say "## nest, by input", ""
+  parsers = Hash.new { |cache, grammar| cache[grammar] = build("nest", grammar) }
+  rows = SHAPES.map do |shape|
+    grammar, name = shape
+    [grammar, name] + SIZES.values.flat_map do |size|
+      input = shape_input(shape, size)
+      result = measure(parsers[grammar], input)
+      [mb_per_s(input, result), result.edit_us.round]
+    end
+  end
+  table ["", ""] + SIZES.keys.flat_map { |size| ["#{size}: MB/s", "edit µs"] }, rows
 end
 
-COMMANDS[cmd].call
+abort "#{NEST} not found, run: ruby config.rb release && ninja" unless File.executable?(NEST)
+setup
+INPUTS.each { |grammar, input| compare(grammar, input) }
+shapes

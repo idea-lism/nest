@@ -1,0 +1,62 @@
+# Trial runs: the -> that makes a "{" a lambda can be any distance away, behind brackets of any depth
+[[vpa]]
+%ignore @space
+
+main = {
+  *values
+  EOF .end
+}
+
+*values = {
+  lambda
+  block
+  /\w+/ @name
+  /\s+/ @space
+}
+
+lambda = "{" &lambda_head .begin {
+  *values
+  type
+  "," @comma
+  "->" @arrow
+  "}" .end
+}
+
+block = "{" .begin {
+  *values
+  "}" .end
+}
+
+# What can stand between { and ->
+lambda_head = {
+  /[\w\s,:]+/
+  type_args
+  "->" .end
+}
+
+type = /:\s*/ .begin {
+  /\w+/ @name
+  type_args
+  "" .end
+}
+
+type_args = "<" .begin {
+  /\w+/ @name
+  /,\s*/ @comma
+  type_args
+  ">" .end
+}
+
+[[ll]]
+main = value*
+value = [
+  lambda
+  block
+  @name
+]
+lambda = param+<@comma> @arrow value*
+param = @name type?
+block = value*
+type = @name type_args?
+type_args = type_arg+<@comma>
+type_arg = @name type_args?

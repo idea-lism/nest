@@ -31,17 +31,18 @@ typedef enum {
 
 typedef struct {
   VpaLookaheadKind kind;
-  ReIr re;         // regexp predicate, NULL if hook_id is set
-  int32_t hook_id; // user hook predicate, 0 = none
+  ReIr re;          // regexp predicate, or one of:
+  int32_t hook_id;  // user hook predicate
+  int32_t scope_id; // trial run
 } VpaLookahead;
 
 typedef struct {
   VpaUnitKind kind;
 
   // kind = VPA_RE
-  ReIr re;                // a flattened regexp representation
-  bool binary_mode;       // true if tagged with 'b' mode
-  VpaLookahead lookahead; // always NONE on a scope leader
+  ReIr re;          // a flattened regexp representation
+  bool binary_mode; // true if tagged with 'b' mode
+  VpaLookahead lookahead;
 
   // kind = VPA_CALL
   int32_t call_scope_id;
@@ -69,7 +70,6 @@ typedef struct {
   int32_t eof_action;  // action_id for VPA_EOF child, 0 = none
   int32_t source_line; // line in .nest file (for LLVM IR debug info), 0 = unknown
   int32_t source_col;
-  bool visited; // post-process: orphan detection
 } VpaScope;
 
 typedef struct {

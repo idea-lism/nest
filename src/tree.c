@@ -223,7 +223,7 @@ int32_t tree_reuse(Tree* t, TreeChild child) {
 
 // --- Read finished pieces ---
 
-static uint32_t _read_varint(const Tree* t, uint32_t* at) {
+uint32_t tree_read_varint(const Tree* t, uint32_t* at) {
   uint32_t value = 0;
   for (int32_t shift = 0;; shift += 7) {
     uint8_t byte = t->bytes.data[(*at)++];
@@ -234,7 +234,7 @@ static uint32_t _read_varint(const Tree* t, uint32_t* at) {
   }
 }
 
-static uint32_t _read_backward_varint(const Tree* t, uint32_t* at) {
+uint32_t tree_read_backward_varint(const Tree* t, uint32_t* at) {
   uint32_t value = 0;
   for (int32_t shift = 0;; shift += 7) {
     uint8_t byte = t->bytes.data[--*at];
@@ -247,7 +247,7 @@ static uint32_t _read_backward_varint(const Tree* t, uint32_t* at) {
 
 static TreeChild _read_reference(const Tree* t, uint32_t* at, int32_t from) {
   TreeChild child;
-  child.start = (int32_t)((uint32_t)from + _read_varint(t, at));
+  child.start = (int32_t)((uint32_t)from + tree_read_varint(t, at));
   memcpy(&child.piece_at, t->bytes.data + *at, sizeof(uint32_t));
   *at += (uint32_t)sizeof(uint32_t);
   return child;
@@ -255,11 +255,11 @@ static TreeChild _read_reference(const Tree* t, uint32_t* at, int32_t from) {
 
 static TreeError _read_error(const Tree* t, uint32_t* at, int32_t from) {
   TreeError error;
-  error.kind = (TreeErrorKind)_read_varint(t, at);
-  error.scope_id = (int32_t)_read_varint(t, at);
-  error.term_id = (int32_t)_read_varint(t, at);
-  error.span.start = (int32_t)((uint32_t)from + _read_varint(t, at));
-  error.span.end = error.span.start + (int32_t)_read_varint(t, at);
+  error.kind = (TreeErrorKind)tree_read_varint(t, at);
+  error.scope_id = (int32_t)tree_read_varint(t, at);
+  error.term_id = (int32_t)tree_read_varint(t, at);
+  error.span.start = (int32_t)((uint32_t)from + tree_read_varint(t, at));
+  error.span.end = error.span.start + (int32_t)tree_read_varint(t, at);
   return error;
 }
 
@@ -267,22 +267,22 @@ TreeChild tree_main(const Tree* t, uint32_t version) { return _read_reference(t,
 
 TreePiece tree_piece(const Tree* t, uint32_t piece_at) {
   TreePiece piece = {.children_end = piece_at};
-  uint32_t record_size = _read_backward_varint(t, &piece.children_end);
-  piece.size = (int32_t)(_read_varint(t, &piece_at) >> 1);
+  uint32_t record_size = tree_read_backward_varint(t, &piece.children_end);
+  piece.size = (int32_t)(tree_read_varint(t, &piece_at) >> 1);
 
   uint32_t at = piece.children_end - record_size;
-  uint32_t flags = _read_varint(t, &at);
+  uint32_t flags = tree_read_varint(t, &at);
   piece.has_errors = flags & HAS_ERRORS;
   piece.scope.is_reusable = flags & IS_REUSABLE;
-  piece.scope.scope_id = (int32_t)_read_varint(t, &at);
-  piece.scope.leader_size = (int32_t)_read_varint(t, &at);
-  piece.scope.body_bytesize = (int32_t)_read_varint(t, &at);
-  piece.scope.over = (int32_t)_read_varint(t, &at);
+  piece.scope.scope_id = (int32_t)tree_read_varint(t, &at);
+  piece.scope.leader_size = (int32_t)tree_read_varint(t, &at);
+  piece.scope.body_bytesize = (int32_t)tree_read_varint(t, &at);
+  piece.scope.over = (int32_t)tree_read_varint(t, &at);
   if (flags & HAS_STATES) {
-    piece.scope.start_state = (int32_t)_read_varint(t, &at);
-    piece.scope.end_state = (int32_t)_read_varint(t, &at);
+    piece.scope.start_state = (int32_t)tree_read_varint(t, &at);
+    piece.scope.end_state = (int32_t)tree_read_varint(t, &at);
   }
-  piece.error_size = flags & HAS_OWN_ERRORS ? _read_varint(t, &at) : 0;
+  piece.error_size = flags & HAS_OWN_ERRORS ? tree_read_varint(t, &at) : 0;
   piece.errors_at = at;
   for (uint32_t i = 0; i < piece.error_size; i++) {
     _read_error(t, &at, 0);

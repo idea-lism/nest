@@ -36,10 +36,13 @@ uint32_t lex_run(const LexCode* code, const LlCode* parser_code, Tree* tree, con
 int64_t lex_next(int64_t lexer);                     // the next codepoint, negative at the end of input
 void lex_accept(int64_t lexer);                      // the match ends here
 int64_t lex_holds(int64_t lexer, int64_t action_id); // the lookahead, at the end of the match
+int64_t lex_retreat(int64_t lexer);                  // make the match empty, 0 if it already is
+int64_t lex_try(int64_t lexer, int64_t scope_id); // a trial run behind the match: does the scope end without an error
 
 void lex_feed(int64_t lexer, int64_t token_id);
 int64_t lex_begin(int64_t lexer, int64_t scope_id, int64_t has_parser); // 1 = the whole scope is already done
-void lex_end(int64_t lexer, int64_t is_last);                           // 0 = more of the action follows
+// `is_last`: nothing of the action follows. 1 = nothing of it may run any more: `main` has ended, or the trial.
+int64_t lex_end(int64_t lexer, int64_t is_last);
 void lex_fail(int64_t lexer);
 int64_t lex_hook(int64_t lexer, int64_t hook_id);
 void lex_undeclared(int64_t lexer, int64_t hook_id); // the hook returned an effect it doesn't have

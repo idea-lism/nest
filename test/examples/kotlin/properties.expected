@@ -1,0 +1,299 @@
+------
+  @identifier "A"
+    @modifier "private "
+      @identifier "b"
+        @identifier "Int"
+        @integer_literal "1"
+    @identifier "B"
+      @identifier "b"
+    @comma ", "
+    @identifier "C"
+      @identifier "c"
+    @sep "\x0a  "
+      @identifier "d"
+        @identifier "Int"
+          @integer_literal "1"
+      @modifier "private"
+      @accessor "set"
+    @sep "\x0a  "
+      @identifier "e"
+        @identifier "lazy"
+          @integer_literal "2"
+    @sep "\x0a  "
+    @sep "\x0a  "
+      @identifier "F"
+        @identifier "G"
+        @comma ", "
+        @identifier "H"
+            @identifier "i"
+                @string_ref "$b"
+                @string_text " "
+                  @identifier "b"
+                  @add "+ "
+                  @integer_literal "1"
+        @sep "; "
+          @identifier "j"
+            @integer_literal "3"
+    @sep "\x0a"
+@sep "\x0a"
+------
+main
+  top_level
+    declaration
+      class_decl
+        class_head
+          @identifier
+          primary_constructor
+            class_params
+              params
+                param
+                  param_prefix
+                    @modifier
+                  property
+                    receiver_and_name
+                      name_unit
+                        @identifier
+                    type
+                      type_ref
+                        type_unit
+                          @identifier
+                    property_value
+                      initializer
+                        annotated_expression
+                          expression
+                            conjunction
+                              equality
+                                comparison
+                                  infix_operation
+                                    elvis_expression
+                                      infix_call
+                                        range_expression
+                                          additive
+                                            multiplicative
+                                              as_expression
+                                                unary
+                                                  postfix
+                                                    primary
+                                                      literal
+                                                        @integer_literal
+          supertypes
+            supertype
+              supertype_unit
+                @identifier
+              supertype_suffix
+                paren
+                  arguments
+                    argument
+                      annotated_expression
+                        expression
+                          conjunction
+                            equality
+                              comparison
+                                infix_operation
+                                  elvis_expression
+                                    infix_call
+                                      range_expression
+                                        additive
+                                          multiplicative
+                                            as_expression
+                                              unary
+                                                postfix
+                                                  primary
+                                                    @identifier
+            @comma
+            supertype
+              supertype_unit
+                @identifier
+              by_delegate
+                by_unit
+                  @identifier
+        class_body
+          members
+            next_member
+              @sep
+              member
+                declaration
+                  property
+                    receiver_and_name
+                      name_unit
+                        @identifier
+                    type
+                      type_ref
+                        type_unit
+                          @identifier
+                    accessor
+                      getter
+                        body
+                          fun_expression
+                            annotated_expression
+                              expression
+                                conjunction
+                                  equality
+                                    comparison
+                                      infix_operation
+                                        elvis_expression
+                                          infix_call
+                                            range_expression
+                                              additive
+                                                multiplicative
+                                                  as_expression
+                                                    unary
+                                                      postfix
+                                                        primary
+                                                          literal
+                                                            @integer_literal
+                    accessor
+                      head_prefix
+                        @modifier
+                      @accessor
+            next_member
+              @sep
+              member
+                declaration
+                  property
+                    receiver_and_name
+                      name_unit
+                        @identifier
+                    property_value
+                      delegate
+                        annotated_expression
+                          expression
+                            conjunction
+                              equality
+                                comparison
+                                  infix_operation
+                                    elvis_expression
+                                      infix_call
+                                        range_expression
+                                          additive
+                                            multiplicative
+                                              as_expression
+                                                unary
+                                                  postfix
+                                                    primary
+                                                      @identifier
+                                                    postfix_suffix
+                                                      block
+                                                        statement
+                                                          inline_core
+                                                            expression
+                                                              conjunction
+                                                                equality
+                                                                  comparison
+                                                                    infix_operation
+                                                                      elvis_expression
+                                                                        infix_call
+                                                                          range_expression
+                                                                            additive
+                                                                              multiplicative
+                                                                                as_expression
+                                                                                  unary
+                                                                                    postfix
+                                                                                      primary
+                                                                                        literal
+                                                                                          @integer_literal
+            next_member
+              @sep
+            next_member
+              @sep
+              member
+                declaration
+                  enum_decl
+                    class_head
+                      @identifier
+                    enum_body
+                      enum_member
+                        @identifier
+                      next_enum_member
+                        @comma
+                        enum_member
+                          @identifier
+                          entry_body
+                            members
+                              member
+                                declaration
+                                  property
+                                    receiver_and_name
+                                      name_unit
+                                        @identifier
+                                    property_value
+                                      initializer
+                                        annotated_expression
+                                          expression
+                                            conjunction
+                                              equality
+                                                comparison
+                                                  infix_operation
+                                                    elvis_expression
+                                                      infix_call
+                                                        range_expression
+                                                          additive
+                                                            multiplicative
+                                                              as_expression
+                                                                unary
+                                                                  postfix
+                                                                    primary
+                                                                      string
+                                                                        line_string
+                                                                          string_part
+                                                                            @string_ref
+                                                                          string_part
+                                                                            @string_text
+                                                                          string_part
+                                                                            template
+                                                                              annotated_expression
+                                                                                expression
+                                                                                  conjunction
+                                                                                    equality
+                                                                                      comparison
+                                                                                        infix_operation
+                                                                                          elvis_expression
+                                                                                            infix_call
+                                                                                              range_expression
+                                                                                                additive
+                                                                                                  multiplicative
+                                                                                                    as_expression
+                                                                                                      unary
+                                                                                                        postfix
+                                                                                                          primary
+                                                                                                            @identifier
+                                                                                                  additive_operator
+                                                                                                    @add
+                                                                                                  multiplicative
+                                                                                                    as_expression
+                                                                                                      unary
+                                                                                                        postfix
+                                                                                                          primary
+                                                                                                            literal
+                                                                                                              @integer_literal
+                      next_enum_member
+                        @sep
+                        enum_member
+                          declaration
+                            property
+                              receiver_and_name
+                                name_unit
+                                  @identifier
+                              property_value
+                                initializer
+                                  annotated_expression
+                                    expression
+                                      conjunction
+                                        equality
+                                          comparison
+                                            infix_operation
+                                              elvis_expression
+                                                infix_call
+                                                  range_expression
+                                                    additive
+                                                      multiplicative
+                                                        as_expression
+                                                          unary
+                                                            postfix
+                                                              primary
+                                                                literal
+                                                                  @integer_literal
+            next_member
+              @sep
+  next_top_level
+    @sep

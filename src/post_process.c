@@ -10,8 +10,12 @@
 #include <string.h>
 
 bool post_process(ParseState* ps) {
-  return pp_inline_macros(ps) && pp_auto_tag_branches(ps) && pp_validate_ll_rules(ps) && pp_check_ll1_conflicts(ps) &&
-         pp_validate_vpa_scopes(ps) && pp_match_scopes(ps);
+  if (!pp_inline_macros(ps) || !pp_auto_tag_branches(ps)) {
+    return false;
+  }
+  pp_extract_prefixes(ps);
+  return pp_validate_ll_rules(ps) && pp_check_ll1_conflicts(ps) && pp_validate_vpa_scopes(ps) && pp_match_scopes(ps) &&
+         pp_check_examples(ps);
 }
 
 // --- Macros ---
@@ -157,6 +161,72 @@ bool pp_auto_tag_branches(ParseState* ps) {
     bitset_del(used);
   }
   return !ps->error[0];
+}
+
+// --- Common prefixes ---
+
+// How many units both begin with.
+static size_t _shared_size(LlUnits a, LlUnits b) {
+  size_t size = 0;
+  while (size < darray_size(a) && size < darray_size(b) && a[size].symbol == b[size].symbol &&
+         a[size].multiplier == b[size].multiplier && a[size].separator == b[size].separator) {
+    size++;
+  }
+  return size;
+}
+
+static LlUnits _slice(LlUnits units, size_t start, size_t end) {
+  LlUnits slice = darray_new(sizeof(LlUnit), 0);
+  for (size_t i = start; i < end; i++) {
+    darray_push(slice, units[i]);
+  }
+  return slice;
+}
+
+// `x b | x c | y` => `x [ b | c ] | y`, for neighbours only: a branch between them comes first if it matches too.
+// Branches keep their tags, the new one has none.
+static LlBranches _extract_prefixes(LlBranches branches) {
+  LlBranches extracted = darray_new(sizeof(LlBranch), 0);
+  for (size_t i = 0, next; i < darray_size(branches); i = next) {
+    LlBranch branch = branches[i];
+    size_t shared_size = darray_size(branch.units);
+    for (next = i + 1; next < darray_size(branches); next++) {
+      size_t size = _shared_size(branch.units, branches[next].units);
+      if (!size) {
+        break;
+      }
+      shared_size = size < shared_size ? size : shared_size;
+    }
+    if (next > i + 1) {
+      LlUnit rest = {.branches = darray_new(sizeof(LlBranch), 0),
+                     .source_line = branch.source_line,
+                     .source_col = branch.source_col};
+      branch.tag_id = 0;
+      branch.units = _slice(branch.units, 0, shared_size);
+      for (size_t j = i; j < next; j++) {
+        LlUnits units = branches[j].units;
+        branches[j].units = _slice(units, shared_size, darray_size(units));
+        darray_del(units);
+        darray_push(rest.branches, branches[j]);
+      }
+      rest.branches = _extract_prefixes(rest.branches);
+      darray_push(branch.units, rest);
+    }
+    darray_push(extracted, branch);
+  }
+  darray_del(branches);
+  return extracted;
+}
+
+void pp_extract_prefixes(ParseState* ps) {
+  for (size_t i = 0; i < darray_size(ps->ll_rules); i++) {
+    LlUnits units = ps->ll_rules[i].units;
+    for (size_t j = 0; j < darray_size(units); j++) {
+      if (units[j].branches) {
+        units[j].branches = _extract_prefixes(units[j].branches);
+      }
+    }
+  }
 }
 
 // --- [[ll]] ---
@@ -308,15 +378,25 @@ static bool _has_hook(ParseState* ps, VpaActionUnits units, int32_t hook_id) {
 
 static bool _is_main(VpaScope* scope) { return strcmp(scope->name, "main") == 0; }
 
+static bool _has_leader(VpaScope* scope) { return scope->leader.action_units; }
+
+static void _check_lookahead(ParseState* ps, VpaUnit* unit) {
+  int32_t scope_id = unit->lookahead.scope_id;
+  if (scope_id && (_is_main(_scope(ps, scope_id)) || _has_leader(_scope(ps, scope_id)))) {
+    parse_error(ps, unit->source_line, unit->source_col, "a lookahead can't try scope %s, only one without a leader",
+                _scope(ps, scope_id)->name);
+  }
+}
+
 static void _check_leader(ParseState* ps, VpaScope* scope) {
   VpaUnit* leader = &scope->leader;
   int32_t line = scope->source_line;
   int32_t col = scope->source_col;
-  if (_is_main(scope)) {
-    if (leader->action_units) {
-      parse_error(ps, line, col, "scope main begins with the input, nothing can stand in front of its {");
-    }
+  if (!_has_leader(scope)) {
     return;
+  }
+  if (_is_main(scope)) {
+    parse_error(ps, line, col, "scope main begins with the input, nothing can stand in front of its {");
   }
   if (!_has_hook(ps, leader->action_units, HOOK_ID_BEGIN)) {
     parse_error(ps, line, col, "scope %s has no .begin", scope->name);
@@ -324,21 +404,29 @@ static void _check_leader(ParseState* ps, VpaScope* scope) {
   if (_can_be_empty(leader->re, ps->vpa.re_frags)) { // no regexp for EOF
     parse_error(ps, line, col, "scope %s must begin with at least one character", scope->name);
   }
+  _check_lookahead(ps, leader);
 }
 
 static void _check_line(ParseState* ps, VpaUnit* unit) {
   int32_t line = unit->source_line;
   int32_t col = unit->source_col;
+  _check_lookahead(ps, unit);
   if (unit->kind == VPA_CALL) {
+    VpaScope* callee = _scope(ps, unit->call_scope_id);
     if (darray_size(unit->action_units)) {
       parse_error(ps, line, col, "a scope call can't have actions, they belong to the scope");
     }
-    if (_is_main(_scope(ps, unit->call_scope_id))) {
-      parse_error(ps, line, col, "scope main can't be called");
+    if (!_has_leader(callee)) {
+      parse_error(ps, line, col, "scope %s can't be called, it has no leader", callee->name);
     }
   } else if (_has_hook(ps, unit->action_units, HOOK_ID_BEGIN)) {
     parse_error(ps, line, col, ".begin is only for the start of a scope");
   }
+}
+
+// A scope call matches the leader of the callee, so it has its lookahead.
+static VpaLookahead* _lookahead(ParseState* ps, VpaUnit* unit) {
+  return unit->kind == VPA_CALL ? &_scope(ps, unit->call_scope_id)->leader.lookahead : &unit->lookahead;
 }
 
 // The lexer stays where it is after such a line.
@@ -369,7 +457,7 @@ static void _check_lines(ParseState* ps, VpaScope* scope) {
         parse_error(ps, line, col, "this line can match nothing, so it needs .end or .fail");
       }
     }
-    lookahead_size += unit->lookahead.kind != VPA_LOOKAHEAD_NONE;
+    lookahead_size += _lookahead(ps, unit)->kind != VPA_LOOKAHEAD_NONE;
     if (lookahead_size > AUT_MAX_CONDITIONALS) {
       parse_error(ps, line, col, "scope %s has more than %d lines with a lookahead", scope->name, AUT_MAX_CONDITIONALS);
     }
@@ -382,21 +470,57 @@ static void _check_lines(ParseState* ps, VpaScope* scope) {
   }
 }
 
-static void _visit(ParseState* ps, VpaScope* scope) {
-  if (scope->visited) {
-    return;
+static void _reach(ParseState* ps, VpaScope* scope, Bitset* reached);
+
+static void _reach_id(ParseState* ps, int32_t scope_id, Bitset* reached) {
+  if (scope_id && !bitset_contains(reached, (uint32_t)scope_id)) {
+    bitset_add_bit(reached, (uint32_t)scope_id);
+    _reach(ps, _scope(ps, scope_id), reached);
   }
-  scope->visited = true;
+}
+
+// What it calls and tries, directly or not
+static void _reach(ParseState* ps, VpaScope* scope, Bitset* reached) {
   for (size_t i = 0; i < darray_size(scope->children); i++) {
-    if (scope->children[i].kind == VPA_CALL) {
-      _visit(ps, _scope(ps, scope->children[i].call_scope_id));
+    _reach_id(ps, scope->children[i].call_scope_id, reached);
+    _reach_id(ps, _lookahead(ps, &scope->children[i])->scope_id, reached);
+  }
+}
+
+bool pp_is_recursive_trial(ParseState* ps, VpaScope* scope) {
+  Bitset* reached = bitset_new();
+  _reach(ps, scope, reached);
+  bool is_recursive = !_has_leader(scope) && bitset_contains(reached, (uint32_t)scope->scope_id);
+  bitset_del(reached);
+  return is_recursive;
+}
+
+// The trial that begins where the scope does, NULL = none. Only a line that can match nothing starts one there.
+static VpaScope* _first_trial(ParseState* ps, VpaScope* scope) {
+  for (size_t i = 0; i < darray_size(scope->children); i++) {
+    VpaUnit* unit = &scope->children[i];
+    if (unit->lookahead.scope_id && _consumes_nothing(ps, unit)) {
+      return _scope(ps, unit->lookahead.scope_id);
     }
+  }
+  return NULL;
+}
+
+static void _check_first_trials(ParseState* ps, VpaScope* scope) {
+  VpaScope* trial = _first_trial(ps, scope);
+  for (size_t i = 0; trial && i < darray_size(ps->vpa.scopes); i++) {
+    if (trial == scope) {
+      parse_error(ps, scope->source_line, scope->source_col,
+                  "the trial of scope %s starts itself again before it reads anything", scope->name);
+    }
+    trial = _first_trial(ps, trial);
   }
 }
 
 bool pp_validate_vpa_scopes(ParseState* ps) {
   Symtab names;
   symtab_init(&names, 0);
+  Bitset* reached = bitset_new();
   for (size_t i = 0; i < darray_size(ps->vpa.scopes); i++) {
     VpaScope* scope = &ps->vpa.scopes[i];
     if (symtab_find(&names, scope->name) >= 0) {
@@ -405,8 +529,9 @@ bool pp_validate_vpa_scopes(ParseState* ps) {
     symtab_intern(&names, scope->name);
     _check_leader(ps, scope);
     _check_lines(ps, scope);
+    _check_first_trials(ps, scope);
     if (_is_main(scope)) {
-      _visit(ps, scope);
+      _reach(ps, scope, reached);
     }
   }
   if (symtab_find(&names, "main") < 0) {
@@ -415,10 +540,11 @@ bool pp_validate_vpa_scopes(ParseState* ps) {
   symtab_free(&names);
   for (size_t i = 0; i < darray_size(ps->vpa.scopes); i++) {
     VpaScope* scope = &ps->vpa.scopes[i];
-    if (!scope->visited) {
+    if (!_is_main(scope) && !bitset_contains(reached, (uint32_t)scope->scope_id)) {
       parse_error(ps, scope->source_line, scope->source_col, "scope %s is not reachable from main", scope->name);
     }
   }
+  bitset_del(reached);
   return !ps->error[0];
 }
 
@@ -542,8 +668,15 @@ static void _match_scope(ParseState* ps, LlRule* rule) {
 
 bool pp_match_scopes(ParseState* ps) {
   for (size_t i = 0; i < darray_size(ps->ll_rules); i++) {
-    if (ps->ll_rules[i].scope_id) {
-      _scope(ps, ps->ll_rules[i].scope_id)->has_parser = true;
+    LlRule* rule = &ps->ll_rules[i];
+    if (!rule->scope_id) {
+      continue;
+    }
+    VpaScope* scope = _scope(ps, rule->scope_id);
+    scope->has_parser = true;
+    if (!_is_main(scope) && !_has_leader(scope)) {
+      parse_error(ps, rule->source_line, rule->source_col, "scope %s is only tried, so it has no tokens for a rule",
+                  rule->name);
     }
   }
   for (size_t i = 0; i < darray_size(ps->ll_rules); i++) {
@@ -552,4 +685,79 @@ bool pp_match_scopes(ParseState* ps) {
     }
   }
   return !ps->error[0];
+}
+
+// --- %example ---
+
+static bool _is_predicate(ParseState* ps, int32_t hook_id) {
+  for (size_t i = 0; i < darray_size(ps->vpa.scopes); i++) {
+    VpaUnits units = ps->vpa.scopes[i].children;
+    for (size_t j = 0; j < darray_size(units); j++) {
+      if (_lookahead(ps, &units[j])->hook_id == hook_id) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+// What the hook returns to get these effects
+static int32_t _effect_bits(ParseState* ps, HookExample* example, VpaActionUnits declared) {
+  int32_t bits = 0;
+  for (size_t i = 0; i < darray_size(example->effects); i++) {
+    size_t bit = 0;
+    while (bit < darray_size(declared) && declared[bit] != example->effects[i]) {
+      bit++;
+    }
+    if (bit == darray_size(declared)) {
+      parse_error(ps, example->source_line, example->source_col, "the %%effect of .%s doesn't have all of these",
+                  symtab_get(&ps->vpa.hooks, example->hook_id));
+      return 0;
+    }
+    bits |= 1 << bit;
+  }
+  return bits;
+}
+
+static bool _is_same_example(const HookExample* a, const HookExample* b) {
+  size_t size = darray_size(a->text);
+  return a->hook_id == b->hook_id && size == darray_size(b->text) && memcmp(a->text, b->text, size) == 0;
+}
+
+bool pp_check_examples(ParseState* ps) {
+  for (size_t i = 0; i < darray_size(ps->examples); i++) {
+    HookExample* example = &ps->examples[i];
+    const char* hook = symtab_get(&ps->vpa.hooks, example->hook_id);
+    int32_t line = example->source_line;
+    int32_t col = example->source_col;
+    VpaActionUnits declared = _effects(ps, example->hook_id);
+    if (example->effects) {
+      example->result = _effect_bits(ps, example, declared);
+    } else if (declared) {
+      parse_error(ps, line, col, "hook .%s has an %%effect, so name its effects instead of true", hook);
+    } else if (!_is_predicate(ps, example->hook_id)) {
+      parse_error(ps, line, col, "true is for a hook behind & or !, .%s is none", hook);
+    } else {
+      example->result = 1;
+    }
+    for (size_t j = 0; j < i; j++) {
+      if (_is_same_example(&ps->examples[j], example)) {
+        parse_error(ps, line, col, "hook .%s already has an example for this text", hook);
+      }
+    }
+  }
+  return !ps->error[0];
+}
+
+int32_t pp_hook_without_example(ParseState* ps) {
+  for (int32_t hook_id = HOOK_ID_BUILTIN_COUNT; hook_id <= (int32_t)symtab_count(&ps->vpa.hooks); hook_id++) {
+    bool has_example = false;
+    for (size_t i = 0; i < darray_size(ps->examples); i++) {
+      has_example |= ps->examples[i].hook_id == hook_id;
+    }
+    if (!has_example && (_effects(ps, hook_id) || _is_predicate(ps, hook_id))) {
+      return hook_id;
+    }
+  }
+  return 0;
 }

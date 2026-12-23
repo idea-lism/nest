@@ -196,14 +196,6 @@ static void _tok_name(Gen* g) {
   fputs("  };\n  return names[term_id];\n}\n", g->out);
 }
 
-static int32_t _main_scope_id(Gen* g) {
-  VpaScope* scope = g->ps->vpa.scopes;
-  while (strcmp(scope->name, "main") != 0) {
-    scope++;
-  }
-  return scope->scope_id;
-}
-
 static void _code(Gen* g) {
   MIR_context_t ctx = MIR_init();
   MIR_module_t module = MIR_new_module(ctx, "nest");
@@ -242,7 +234,7 @@ void header_gen(ParseState* ps, const char* prefix, const char* runtime, FILE* o
   _code(&g);
   _hook_dispatch(&g);
   _template(&g, "\nstatic const LexCode _$_lex_code = {lex_scan, lex_look, lex_act, lex_eof, _$_hook, ");
-  fprintf(out, "%d};\n", _main_scope_id(&g));
+  fprintf(out, "%d};\n", vpa_main_scope_id(&ps->vpa));
   _template(&g, "static const LlCode _$_ll_code = {ll_expand, ");
   fprintf(out, "%zu};\n", _token_size(&g) + darray_size(ps->vpa.scopes) + 1);
   _template(&g, DEFINITIONS);

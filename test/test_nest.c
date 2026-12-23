@@ -282,7 +282,129 @@ static void test_bootstrap(void) {
          "}\n");
   _expect_ok("cd " DIR " && ../nest c ../../../specs/bootstrap.nest -p boot && " CC
              "-std=c23 boot.c -o boot && ./boot ../../../specs/bootstrap.nest");
-  assert(strcmp(output, "0 errors, 42 rules\n") == 0);
+  assert(strcmp(output, "0 errors, 43 rules\n") == 0);
+  // the same by its %example lines
+  _expect_ok("cd " DIR
+             " && ../nest p ../../../specs/bootstrap.nest < ../../../specs/bootstrap.nest | grep -c '^ *ll_rule$'");
+  assert(strcmp(output, "43\n") == 0);
+}
+
+// --- nest p ---
+
+static void _expect_output(const char* script, const char* expected) {
+  _sh(script);
+  if (strcmp(output, expected) != 0) {
+    printf("\n%s\nexpected %s\nactual %s\n", script, expected, output);
+    exit(1);
+  }
+}
+
+#define HOOK_GRAMMAR(examples)                                                                                         \
+  "[[vpa]]\n"                                                                                                          \
+  "main = {\n"                                                                                                         \
+  "  /\\w+/ &.is_type @type\n"                                                                                         \
+  "  /\\w+/ !.is_known .note @other\n"                                                                                 \
+  "  /\\w+/ @name\n"                                                                                                   \
+  "  /[\\-=>]+/ .split\n"                                                                                              \
+  "  ' '\n"                                                                                                            \
+  "  EOF .end\n"                                                                                                       \
+  "}\n"                                                                                                                \
+  "%effect .split = @minus | @more | .fail\n" examples "[[ll]]\n"                                                      \
+  "main = item*\n"                                                                                                     \
+  "item = [\n  @type\n  @other\n  @name\n  @minus\n  @more\n]\n"
+
+static void test_examples_for_hooks(void) {
+  _write(DIR "/hooks.nest", HOOK_GRAMMAR("%example 'int' .is_type = true\n"
+                                         "%example 'caf\\{e9}' .is_type = true\n"
+                                         "%example 'x' .is_known = true\n"
+                                         "%example '->' .split = @more | @minus\n"
+                                         "%example '=' .split = .fail\n"));
+#define RUN_HOOKS(text) "printf -- '" text "' | " DIR "/../nest p " DIR "/hooks.nest"
+  _expect_output(RUN_HOOKS("int x"), "main\n  item\n    @type\n  item\n    @name\n");
+  _expect_output(RUN_HOOKS("in ints"), "main\n  item\n    @other\n  item\n    @other\n");
+  _expect_output(RUN_HOOKS("->"), "main\n  item\n    @minus\n  item\n    @more\n");    // in the order of %effect
+  _expect_output(RUN_HOOKS("x -- x"), "main\n  item\n    @name\n  item\n    @name\n"); // no example: nothing happens
+  _expect_error(RUN_HOOKS("x\\n ="), "2:2: token error\n");
+  assert(!strstr(output, "main"));
+
+  _write(DIR "/hooks.nest", HOOK_GRAMMAR("%example 'int' .is_type = true\n%example 'x' .is_known = true\n"));
+  _expect_error(RUN_HOOKS("x"), "hook .split needs C code");
+  _expect_error("printf '\\377' | " DIR "/../nest p " DIR "/words.nest", "stdin: invalid UTF-8 at byte 0");
+}
+
+static void test_warnings(void) {
+  _write(DIR "/trial.nest", "[[vpa]]\nmain = {\n  /a/ &t @a\n  /./ @b\n  EOF .end\n}\n"
+                            "t = {\n  /a/ &t\n  /b/ .end\n}\n[[ll]]\nmain = item*\nitem = [\n  @a\n  @b\n]\n");
+#define WARNING                                                                                                        \
+  "/trial.nest:7:1: warning: the trial of scope t can start itself again, nested ones may take exponential time\n"
+  _expect_ok(DIR "/../nest v " DIR "/trial.nest");
+  assert(strcmp(output, DIR WARNING) == 0);
+  _expect_output("printf ab | " DIR "/../nest p " DIR "/trial.nest",
+                 DIR WARNING "main\n  item\n    @a\n  item\n    @b\n");
+}
+
+// The `@b?` of the first branch has its bit in front of the one of `@d?`, chosen or not.
+static void test_choices_of_other_branches(void) {
+  _write(DIR "/choices.nest", "[[vpa]]\nmain = {\n  'a' @a\n  'b' @b\n  'c' @c\n  'd' @d\n  EOF .end\n}\n"
+                              "[[ll]]\nmain = [\n  @a @b?\n  @c\n] @d?\n");
+#define RUN_CHOICES(text) "printf " text " | " DIR "/../nest p " DIR "/choices.nest"
+  _expect_output(RUN_CHOICES("cd"), "main\n  @c\n  @d\n");
+  _expect_output(RUN_CHOICES("ab"), "main\n  @a\n  @b\n");
+  _expect_output(RUN_CHOICES("c"), "main\n  @c\n");
+}
+
+// --- nest l ---
+
+static void _expect_tokens(const char* defs, const char* option, const char* text, const char* expected) {
+  _write(DIR "/defs.txt", defs);
+  char script[512];
+  snprintf(script, sizeof(script), "printf '%s' | " DIR "/../nest l %s " DIR "/defs.txt", text, option);
+  _expect_output(script, expected);
+}
+
+static void test_lex(void) {
+  _expect_tokens("if\n[a-z]+\n\n\\s+", "", "if iffy\\n", "1 \"if\"\n3 \" \"\n2 \"iffy\"\n3 \"\\x0a\"\n");
+  _expect_tokens("a|b*c\n(xy)+\nz?w", "", "bbcaxyxyzww", "1 \"bbc\"\n1 \"a\"\n2 \"xyxy\"\n3 \"zw\"\n3 \"w\"\n");
+  _expect_tokens("xa?\nyb+", "", "xaaybby", "1:3: token error\n1:7: token error\n1 \"xa\"\n2 \"ybb\"\n");
+  _expect_tokens("x*y*\nz", "", "xyxz", "1 \"xy\"\n1 \"x\"\n2 \"z\"\n"); // x can't follow y
+  _expect_tokens("a*\nb", "", "\\303\\251\\303\\251b\\n#", "1:1: token error\n1:4: token error\n2 \"b\"\n");
+  _expect_tokens("a\n\\n", "", "a\\na#", "2:2: token error\n1 \"a\"\n2 \"\\x0a\"\n1 \"a\"\n");
+  _expect_tokens("a", "-m i", "aA", "1 \"a\"\n1 \"A\"\n");
+  _expect_tokens("[^a]b", "--mode=i", "cBAb", "1:3: token error\n1 \"cB\"\n");
+  _expect_tokens(".", "", "\\303\\251", "1 \"\303\251\"\n");
+  _expect_error("echo b | " DIR "/../nest l " DIR "/defs.txt", "1:2: token error"); // the exit code
+  _expect_tokens("\\{41}\\/[\\/\\-]", "", "A/-", "1 \"A/-\"\n");                    // the syntax of grammars
+  _expect_tokens("a\n\n (a", "", "a", DIR "/defs.txt:3:4: expected ')'\n");
+  _expect_tokens("a)b", "", "a", DIR "/defs.txt:1:2: expected the end of the line\n");
+  _expect_tokens("a/b", "", "a", DIR "/defs.txt:1:2: a slash is written \\/\n");
+  _expect_tokens("\n[a", "", "a", DIR "/defs.txt:2:3: unexpected end of input\n");
+  _expect_tokens("a|", "", "a", DIR "/defs.txt:1:3: expected a character, class or group\n");
+  _expect_tokens("\\{ID}", "", "a", DIR "/defs.txt:1:1: undefined fragment ID\n");
+  _expect_tokens("a", "", "\\377", "stdin: invalid UTF-8 at byte 0\n");
+}
+
+// --- nest h, nest r ---
+
+static void test_docs(void) {
+  _expect_ok(DIR "/../nest r | cmp - specs/bootstrap.nest");
+  _expect_ok(DIR "/../nest h | cmp - doc/nest_syntax.md");
+  // the grammar in it works
+  _expect_ok("awk '/^```nest$/ {n = 1; next} /^```/ {n = 0} n' doc/nest_syntax.md > " DIR "/doc.nest");
+  _expect_output(
+      "printf 'let x = (1 + 2) * y;\\nprint \"hi\\\\n\";\\n' | " DIR "/../nest p " DIR "/doc.nest | grep -c @", "15\n");
+}
+
+// --- examples/simple_nest ---
+
+static void test_simple_nest(void) {
+  _expect_ok("CFLAGS='-std=c23 -Wall -Wextra -Werror -fsanitize=address,undefined' NEST=$PWD/" DIR
+             "/../nest examples/simple_nest/build.sh");
+#define RUN_PROGRAM(text) "printf '" text "' | examples/simple_nest/main"
+  _expect_output(RUN_PROGRAM("n = 5; f = 1; while (n > 1) { f = f * n; n = n - 1; }"), "n = 1\nf = 120\n");
+  _expect_output(RUN_PROGRAM("a = 10 - 4 - 3; b = 2 + 3 * -(1 - 5) / 2; c = 7 %% 4 * 2;"), "a = 3\nb = 8\nc = 6\n");
+  _expect_output(RUN_PROGRAM("if (1 >= 2) { a = 1; } else { b = 2; } if (3 != 2) { c = b == 2; }"), "b = 2\nc = 1\n");
+  _expect_error(RUN_PROGRAM("a = 1;\\nif (a) { b = ; }\\n"), "line 2: error in block\n");
+  _expect_error(RUN_PROGRAM("a = 1 / 0;"), "division by zero");
 }
 
 static void test_errors(void) {
@@ -297,6 +419,11 @@ static void test_errors(void) {
   _expect_error("cd " DIR " && ../nest c lisp.nest -p", "usage:");
   _expect_error("cd " DIR " && ../nest x lisp.nest", "usage:");
   _expect_error("cd " DIR " && ../nest", "usage:");
+  _expect_error("cd " DIR " && ../nest p lisp.nest -p lisp", "usage:");
+  _expect_error("cd " DIR " && ../nest v lisp.nest -m i", "usage:");
+  _expect_error("cd " DIR " && ../nest l defs.txt -m b", "usage:");
+  _expect_error("cd " DIR " && ../nest h x", "usage:");
+  _expect_error("cd " DIR " && ../nest l none.txt", "none.txt: No such file");
   _expect_error("cd " DIR " && ../nest c lisp.nest -p 1a", "prefix must be");
   _expect_error("cd " DIR " && ../nest c lisp.nest -p a-b", "prefix must be");
   _expect_error("cd " DIR " && ../nest c lisp.nest -p ''", "prefix must be");
@@ -308,6 +435,12 @@ int main(void) {
   _expect_ok("rm -rf " DIR " && mkdir -p " DIR);
   RUN(test_headers);
   RUN(test_bootstrap);
+  RUN(test_examples_for_hooks);
+  RUN(test_warnings);
+  RUN(test_choices_of_other_branches);
+  RUN(test_lex);
+  RUN(test_docs);
+  RUN(test_simple_nest);
   RUN(test_errors);
   printf("all ok\n");
   return 0;

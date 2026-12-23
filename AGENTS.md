@@ -10,7 +10,7 @@ Implementations must follow specs. Specs are the user's area: propose changes, d
 
 ## Current state
 
-Refactor in progress. The old LLVM IR and PEG backends are removed. `nest v` and `nest c` work on the new pipeline, the other commands are missing. `src/g4.c`, `src/g4.nest`, `benchmark/`, and `examples/` are kept for later phases but are not built or run.
+Refactor in progress. The old LLVM IR and PEG backends are removed. All commands of `nest` work on the new pipeline. `src/g4.c` and `src/g4.nest` still target PEG and are not built.
 
 ## Project tree
 
@@ -29,8 +29,8 @@ nest/
 │   ├── codegen.c / codegen.h # MIR module + runtime source -> one C file
 │   ├── aut.c / aut.h         # NFA->DFA builder: transitions, epsilon, actions, determinize, minimize
 │   ├── aut_intern.h          # the automaton, shared by aut.c and aut_gen.c
-│   ├── aut_gen.c / .h        # DFA -> MIR scanner function
-│   ├── re.c / re.h           # regex builder on aut: ranges, groups, forks, actions; ReLex line-pattern compiler
+│   ├── aut_gen.c / .h        # DFAs of all scopes -> one MIR function that scans, equal states are shared
+│   ├── re.c / re.h           # regex builder on aut: ranges, groups, forks, actions
 │   ├── re_ir.c / re_ir.h     # flat regex IR: emit, clone, validate, execute into Re
 │   ├── ll.c / ll.h           # LL(1) analysis: rules -> prediction table, grammar errors
 │   ├── ll_intern.h           # prediction table, shared by ll.c and ll_gen.c
@@ -39,9 +39,11 @@ nest/
 │   ├── tree.c / tree.h       # runtime parse tree: immutable pieces, one per scope; errors
 │   ├── tree_gen.c / .h       # rules -> C structs and getters for the parse tree
 │   ├── parse.c / parse.h     # .nest source -> scopes and rules, names resolved
-│   ├── post_process.c / .h   # ParseState -> macros inlined, branches tagged, grammar checked
+│   ├── post_process.c / .h   # ParseState -> macros inlined, branches tagged, common prefixes extracted, grammar checked
 │   ├── header_gen.c / .h     # ParseState -> <prefix>.h: API, runtime, lexer, parser, getters
 │   ├── main_gen.c / .h       # <PREFIX>_MAIN: prints errors, tokens and tree of a file
+│   ├── print.c / print.h     # prints trees and errors for `nest p`
+│   ├── run.c / run.h         # `nest p` and `nest l`, by MIR's JIT
 │   ├── nest.c                # the `nest` command: v, c
 │   ├── vpa.h                 # VPA/scoped-lexer data types
 │   ├── vpa_gen.c / .h        # scopes -> MIR: scanners, lookahead, actions
@@ -96,7 +98,7 @@ nest/
 │   │   ├── RULES.md          # coding rules and conventions
 │   │   └── review.md         # review criteria
 │   ├── aut.md                # live: aut interface and action rules
-│   ├── re.md                 # live: regex builder and ReLex
+│   ├── re.md                 # live: regex builder
 │   ├── re_ir.md              # live: flat regex IR
 │   ├── bitset.md             # live: bitset interface
 │   ├── codegen.md            # MIR code generator: outputs, mir2c limits
@@ -116,20 +118,18 @@ nest/
 │   └── g4.md                 # .g4 importer design; deferred
 │
 ├── doc/
-│   ├── nest_syntax.md        # user syntax doc; stale PEG version
+│   ├── nest_syntax.md        # user syntax doc, printed by `nest h`
 │   └── lex_tricks.md         # lexer tips; partly stale
 │
 ├── scripts/
 │   ├── test                  # build + run every test_* binary
 │   ├── test_examples         # generated parsers on test/examples/
 │   ├── bench                 # build + run every bench_* binary
-│   ├── amalgamate.rb  # pastes the runtime into one file, for the generated header
-│   ├── gen_str_header.rb  # a file as a C array, for `nest` itself
-│   ├── kotlin_main_closure.rb    # helper for the g4/Kotlin retarget
-│   └── kotlin_parser_closure.rb  # helper for the g4/Kotlin retarget
+│   ├── amalgamate.rb         # pastes the runtime into one file, for the generated header
+│   └── gen_str_header.rb     # a file as a C array, for `nest` itself
 │
-├── benchmark/                # old PEG benchmark harness; not runnable until `nest` returns
-├── examples/                 # old simple_lex / simple_nest demos; not built
+├── benchmark/                # speed, memory and edits against PackCC and tree-sitter: ruby benchmark/run.rb
+├── examples/                 # simple_nest: an interpreter on a generated parser
 └── notes/, images/, out/     # scratch/reference output
 ```
 

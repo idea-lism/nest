@@ -14,6 +14,11 @@
 # if the custom hook returns 0, that will be no-op
 %effect .str_check_end = @plain_char | .end
 
+# `nest p` runs no C code: give the result of a hook by the text it matches. for other texts the result is 0.
+# if the hook has no %effect (it is used behind & or !), the result is `true`.
+%example "\"" .str_check_end = .end
+%example "\{27}" .str_check_end = .end
+
 # when used in editor, scopes are auto-foldable and can be selected with text object commands
 main = {
   vpa
@@ -32,6 +37,8 @@ main = {
   "%ignore"
   "%effect"
   "%define"
+  "%example"
+  "true"
   "="
   "|"
 }
@@ -55,13 +62,13 @@ vpa = /\s*\[\[vpa\]\]\n/ .begin {
   /\*\{ID}/ @module_id
   /\.\{ID}/ @user_hook_id
   /\@\{ID}/ @tok_id
+  /[&!]/ @re_lookahead_start
   re
   re_str
 }
 
 scope = "{" .begin {
   *vpa_commons
-  /[&!]/ @re_lookahead_start
   "}" .end
   *noise
 }
@@ -190,6 +197,7 @@ vpa_line = [ # branches
   ignore_toks
   effect_spec
   define_frag
+  example
   vpa_rule
   vpa_module_rule
 ]
@@ -207,9 +215,14 @@ effect = [
 
 define_frag = "%define" @re_frag_id re
 
+example = "%example" re_str @user_hook_id "=" [
+  "true" : holds
+  effect+<"|">
+]
+
 vpa_rule = @vpa_id "=" [
-  vpa_leader action* scope? : with_leader
-  scope : bare # only `main` has no leader
+  vpa_leader re_lookahead? action* scope? : with_leader
+  scope : bare # `main`, or a scope that only a lookahead names
 ]
 
 vpa_leader = [
@@ -252,12 +265,13 @@ scope_line = [
 ### Regex AST rules
 
 # zero-width predicate: & must hold, ! must not hold
-# a regexp tests what follows, a user hook tests the match itself
+# a regexp tests what follows, a user hook tests the match itself, a scope is tried on what follows
 re_lookahead = @re_lookahead_start [
   re
   re_str
   @re_frag_id
   @user_hook_id
+  @vpa_id
 ]
 
 re = re_union

@@ -8,6 +8,7 @@ typedef struct {
   const int32_t* input;
   int32_t size;
   int32_t at;
+  int32_t start;
   int32_t end; // of the match
   int32_t reads;
 } RtLexer;
@@ -25,4 +26,11 @@ static inline int64_t rt_holds(int32_t end, int64_t action_id) { return (end * 7
 
 static inline int64_t lex_holds(int64_t lexer, int64_t action_id) {
   return rt_holds(((RtLexer*)lexer)->end, action_id);
+}
+
+static inline int64_t lex_retreat(int64_t lexer) {
+  RtLexer* l = (RtLexer*)lexer;
+  int64_t can_retreat = l->end > l->start;
+  l->end = l->start;
+  return can_retreat;
 }

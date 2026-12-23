@@ -6,24 +6,27 @@
 
 | command | input | output |
 |---|---|---|
-| `nest l <token_defs.txt> [-m <regexp_case_mode>]` | source on stdin | token list (text) on stdout |
+| `nest l <token_defs.txt> [-m i]` | source on stdin | token list (text) on stdout |
 | `nest v <grammar.nest>` | source on stdin | Validation of the grammar on stdout |
-| `nest p <grammar.nest>` | source on stdin | AST (text) on stdout |
+| `nest p <grammar.nest>` | source on stdin | AST (text) on stdout, or errors on stderr |
 | `nest c <grammar.nest> -p <prefix>` | — | `<prefix>.h` in the current directory |
 | `nest h` | — | prints `doc/nest_syntax.md` |
 | `nest r` | — | prints `specs/bootstrap.nest` |
 
-`nest l` and `nest p` are test drivers: they compile in memory with MIR's JIT, writing no files. The AST format is the parse tree section of [example test](example_test.md).
+`nest l` and `nest p` are test drivers: they compile in memory with MIR's JIT, writing no files. The AST and error formats are those of [example test](example_test.md).
 
-## Common options
+`v`, `p` and `c` print `<file>:<line>:<col>: warning: <message>` on stderr if a trial run may take exponential time
+([post process](post_process.md)). The exit code stays 0.
 
-- `-v <level>`, or `--verbose=<level>`: verbose output (prints each step).
+`nest p` can't run the user's C hooks: `%example` lines give their results ([parse](parse.md)). A hook whose result matters
+(it has an `%effect`, or is used behind `&` or `!`) but has no example is an error.
 
 ## lex
 
-- `token_defs.txt`: one regexp per line; each line gets an `action_id`, starting from 1.
-- `-m <regexp_case_mode>`: `i` case-insensitive, `b` binary.
+- `token_defs.txt`: one regexp per line, as between the slashes in a grammar; each line gets an `action_id`, starting from 1. Empty lines don't count.
+- `-m i`, or `--mode=i`: case-insensitive.
 - output: one token per line, `<action_id> "<matched text>"`, escaped as in [example test](example_test.md).
+- where nothing matches, or only the empty text: `<line>:<col>: token error` on stderr, go on behind it.
 
 ## parser
 

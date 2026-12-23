@@ -25,8 +25,8 @@ Each subsystem goes through the same three steps, never skipping:
 
 - **Removed already:** PEG backend, LLVM IR backend, token tree, `nest` CLI, coloring, memtab, header_writer, dead specs.
 - **Built and green:** `ustr`, `darray`, `bitset`, `symtab`, `xmalloc`, `re`, `re_ir`, `aut`, plus their tests. `ninja` succeeds.
-- **Dormant, kept as reference:** `src/g4.c`, `src/g4.nest`, `benchmark/`, `examples/`, `test/examples/`.
-- **Stale:** `specs/g4.md`, `doc/nest_syntax.md`, `doc/lex_tricks.md`. Old binaries in `build/*/` still get picked up by `scripts/test` and abort.
+- **Dormant, kept as reference:** `src/g4.c`, `src/g4.nest`.
+- **Stale:** `specs/g4.md`, `doc/lex_tricks.md`. Old binaries in `build/*/` still get picked up by `scripts/test` and abort.
 - **Missing:** runtime source, generators (`vpa_gen`, LL(1)), CLI. `codegen.c` only has the MIR → C step.
 
 ## Target architecture (end state)
@@ -51,9 +51,8 @@ State legend: `[ ] todo · [~] in progress · [x] done · [!] blocked (design de
 #### P0 — Clean the tree `[ ]`
 - Delete stale build output (`rm -rf build`) so `scripts/test` stops running removed binaries; stale `.ll` / generated headers go with it.
 - Delete stale specs: `g4.md` (18K of old case-law; rewrite from design).
-- Delete stale docs: `doc/nest_syntax.md`, `doc/lex_tricks.md` — they describe the PEG/clang world. Keep copies under `notes/` if useful as reference.
-- Delete `scripts/kotlin_*.rb` helpers; they predate the retarget.
-- Keep `src/g4.c` + `g4.nest`, `examples/`, `test/examples/`, `benchmark/` as dormant fixtures for later phases. Do not build or repair them.
+- Delete the stale part of `doc/lex_tricks.md`, "Hooks" — it describes the PEG/clang world. Trial runs stay.
+- Keep `src/g4.c` + `g4.nest` as dormant fixtures for later phases. Do not build or repair them.
 - Keep `.tmp/reports/parser_stack.md` and `codegen_stack.md` until their phases land.
 
 Accept: no live spec/doc mentions `irwriter`, `peg_*`, `clang`, `token_tree`, `memtab`, `coloring`; `ruby config.rb debug && ninja && scripts/test debug` green from a clean tree.
@@ -76,7 +75,7 @@ Write, from the target design, not from old code:
 - `tree.md` — drafted.
 - `cli.md`, `example_test.md` — done.
 - `g4.md` — slim to the mapping key ideas to the LL(1) form.
-- `doc/nest_syntax.md` — rewritten for the LL(1) syntax.
+- `doc/nest_syntax.md` — done.
 
 Blocked until the user settles: runtime interface, syntax tweaks, g4 emission target. Record answers in the spec itself; do not guess.
 
@@ -85,7 +84,7 @@ Accept: spec set complete; a reader can implement the backend from specs alone; 
 ### Stage 3 — Re-implement
 
 #### P3 — Lexer codegen `[~]`
-Done: `aut_gen.c` (one DFA → MIR scanner), `vpa_gen.c` (scopes, actions), `lexer.c` (runtime). Edits reuse old scopes ([tree](specs/tree.md)). `parse.c` reads `.nest` files, `post_process.c` checks them. The parser generated from `bootstrap.nest` reads itself. `nest v` and `nest c` work (`header_gen.c`). `<PREFIX>_MAIN` (`main_gen.c`) and `scripts/test_examples` run the examples; `kotlin` is still `[[peg]]`. Next: `nest l`, `nest p`.
+Done: `aut_gen.c` (DFAs → one MIR scanner), `vpa_gen.c` (scopes, actions), `lexer.c` (runtime). Edits reuse old scopes ([tree](specs/tree.md)). `parse.c` reads `.nest` files, `post_process.c` checks them. The parser generated from `bootstrap.nest` reads itself. `nest v` and `nest c` work (`header_gen.c`). `<PREFIX>_MAIN` (`main_gen.c`) and `scripts/test_examples` run the examples; `kotlin` is still `[[peg]]`. `nest l` and `nest p` run on the JIT (`run.c`, `print.c`), hooks through `%example`. `nest h` and `nest r` print the docs.
 
 `vpa_gen`: scoped regex → NFA → DFA → minimize → MIR, run with MIR's JIT. Implement `nest l`.
 
@@ -106,12 +105,15 @@ Accept: nest builds from source with only cc; bootstrap grammar parses itself.
 #### P6 — g4 retarget + kotlin `[!]` (blocked: P4, g4 emission target)
 Emission half of `g4.c` targets the LL(1) form; regenerate the kotlin grammar. Compile and run it, or consciously drop it.
 
-Accept: kotlin `.g4` → `.nest` → C in bounded time.
+Kotlin is done by hand (`test/examples/kotlin`): 119 of the 174 official parser rules are not LL(1), and context moves into scopes of the lexer.
+Open: whether an importer is still worth it.
 
-#### P7 — Fixtures, tests, benchmarks `[ ]`
+#### P7 — Fixtures, tests, benchmarks `[x]`
+Done: `examples/simple_nest`, `scripts/test_examples`, `benchmark/run.rb`.
+
 Restore `examples/`, `test/examples/`, `benchmark/` against the new pipeline. Test bar from status.md "Lessons for the new backend": property/differential tests on spec invariants; execute generated code; no text-grep, presence-only, new/del tests. Fix stale link lines in the example/bench runners; decide the comparison set.
 
-Accept: `scripts/test`, `scripts/test_examples`, `scripts/benchmark` green in debug and release, ASAN clean, coverage reviewed.
+Accept: `scripts/test`, `scripts/test_examples`, `benchmark/run.rb` green in debug and release, ASAN clean, coverage reviewed.
 
 #### P8 — Close-out `[ ]`
 Regenerate AGENTS.md (fix drift noted in status.md), rewrite README (drop GVN/clang story), final spec review pass, close status.md.

@@ -17,17 +17,25 @@ void codegen_write_c(MIR_context_t ctx, MIR_module_t module, FILE* out) {
 
 // Over ranges[from..to].
 static void _branch(MIR_context_t ctx, MIR_item_t func, MIR_op_t value, CodegenRanges ranges, size_t from, size_t to) {
+  if (from + 2 == to && ranges[from].target == ranges[to].target && ranges[from].last + 1 == ranges[from + 1].last) {
+    MIR_append_insn(ctx, func,
+                    MIR_new_insn(ctx, MIR_BEQ, MIR_new_label_op(ctx, ranges[from + 1].target), value,
+                                 MIR_new_int_op(ctx, ranges[from + 1].last)));
+    from = to;
+  }
   if (from == to) {
     MIR_append_insn(ctx, func, MIR_new_insn(ctx, MIR_JMP, MIR_new_label_op(ctx, ranges[from].target)));
     return;
   }
   size_t mid = (from + to) / 2;
-  MIR_label_t low = MIR_new_label(ctx);
+  MIR_label_t low = from == mid ? ranges[from].target : MIR_new_label(ctx);
   MIR_append_insn(ctx, func,
                   MIR_new_insn(ctx, MIR_BLE, MIR_new_label_op(ctx, low), value, MIR_new_int_op(ctx, ranges[mid].last)));
   _branch(ctx, func, value, ranges, mid + 1, to);
-  MIR_append_insn(ctx, func, low);
-  _branch(ctx, func, value, ranges, from, mid);
+  if (from < mid) {
+    MIR_append_insn(ctx, func, low);
+    _branch(ctx, func, value, ranges, from, mid);
+  }
 }
 
 void codegen_branch(MIR_context_t ctx, MIR_item_t func, MIR_op_t value, CodegenRanges ranges) {

@@ -50,5 +50,6 @@ struct LlTable {
 
 bool ll_is_optional(const LlUnit* unit);
 bool ll_is_repetition(const LlUnit* unit);
+int32_t ll_choice_bitsize(LlUnits units);
 // The rule a symbol calls, NULL for tokens.
 LlRule* ll_definition(LlRules rules, LlSymbol symbol);

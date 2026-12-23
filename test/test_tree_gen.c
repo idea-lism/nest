@@ -208,13 +208,37 @@ static void _walk_symbol(FILE* out, LlRules rules, const char* prefix, LlSymbol 
   }
 }
 
+static LlBranches _nested_group(LlUnits units) {
+  for (size_t i = 0; i < darray_size(units); i++) {
+    if (units[i].branches) {
+      return units[i].branches;
+    }
+  }
+  return NULL;
+}
+
+// A branch without a tag is there if one of its own branches is.
+static void _condition(FILE* out, Symtab* tags, LlBranch* branch) {
+  if (branch->tag_id) {
+    fprintf(out, "n.is.%s", symtab_get(tags, branch->tag_id));
+    return;
+  }
+  LlBranches nested = _nested_group(branch->units);
+  for (size_t i = 0; i < darray_size(nested); i++) {
+    fputs(i ? " || " : "", out);
+    _condition(out, tags, &nested[i]);
+  }
+}
+
 static void _walk_units(FILE* out, LlRules rules, Symtab* tags, const char* prefix, LlUnits units, Path* outer) {
   Path path = {.units = units, .outer = outer};
   for (; path.at < darray_size(units); path.at++) {
     LlUnit* unit = &units[path.at];
     for (size_t i = 0; i < darray_size(unit->branches); i++) {
       LlBranch* branch = &unit->branches[i];
-      fprintf(out, "if (n.is.%s) {\nprint(\"#%zu \");\n", symtab_get(tags, branch->tag_id), i);
+      fputs("if (", out);
+      _condition(out, tags, branch);
+      fprintf(out, ") {\nprint(\"#%zu \");\n", i);
       _walk_units(out, rules, tags, prefix, branch->units, &path);
       fputs("}\n", out);
     }
@@ -287,8 +311,11 @@ static void _write_walker(FILE* out, LlRules rules, Symtab* tags, const char* pr
 static void _tag_branches(LlUnits units, Symtab* tags, int32_t* tag_size) {
   for (size_t i = 0; i < darray_size(units); i++) {
     for (size_t j = 0; j < darray_size(units[i].branches); j++) {
-      units[i].branches[j].tag_id = symtab_intern_f(tags, "t%d", ++*tag_size);
-      _tag_branches(units[i].branches[j].units, tags, tag_size);
+      LlUnits branch = units[i].branches[j].units;
+      if (!_nested_group(branch)) { // like common prefixes
+        units[i].branches[j].tag_id = symtab_intern_f(tags, "t%d", ++*tag_size);
+      }
+      _tag_branches(branch, tags, tag_size);
     }
   }
 }
@@ -325,6 +352,8 @@ static void test_random_grammars(void) {
       "M!=d+<b>e*<A>cS;A=a?f;S!=d*e",                   // repeated literals: stored, but no field
       "M!=[d]",                                         // no choice bits and no fields
       "M!=a+<a>",                                       // the same token in both roles
+      "M!=[a[b?[a|g]|cd?|f]|b]a",                       // branches without a tag
+      "M!=[a[b|c]]",
   };
   const int32_t fixed_size = sizeof(fixed) / sizeof(fixed[0]);
   FILE* out = fopen(BUILD_DIR "/tree_walk.c", "w");

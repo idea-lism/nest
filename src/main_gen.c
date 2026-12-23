@@ -19,7 +19,9 @@ static const char* TRACE = //
     "static void _$_trace_feed(int64_t lexer, int64_t token_id) {\n"
     "  Lexer* l = (Lexer*)lexer;\n"
     "  _@TokenEvent event = {(int32_t)token_id, (int32_t)darray_size(l->scopes) - 1, {l->start, l->end.cp_index}};\n"
-    "  darray_push(_$_tokens, event);\n"
+    "  if (!l->base) { // not in a trial run\n"
+    "    darray_push(_$_tokens, event);\n"
+    "  }\n"
     "  lex_feed(lexer, token_id);\n"
     "}\n"
     "\n"
@@ -127,17 +129,6 @@ typedef struct {
 
 static void _template(Gen* g, const char* text) { codegen_template(g->out, g->prefix, text); }
 
-static int32_t _choice_bitsize(LlUnits units) {
-  int32_t bitsize = 0;
-  for (size_t i = 0; i < darray_size(units); i++) {
-    bitsize += units[i].branches ? ll_group_bitsize(&units[i]) : ll_is_optional(&units[i]);
-    for (size_t j = 0; j < darray_size(units[i].branches); j++) {
-      bitsize += _choice_bitsize(units[i].branches[j].units);
-    }
-  }
-  return bitsize;
-}
-
 // Take the next node at the cursor `from`, and print it. A literal in a sequence is not stored.
 static void _print_symbol(Gen* g, LlSymbol symbol, const char* from, bool is_stored) {
   LlRule* rule = ll_definition(g->ps->ll_rules, symbol);
@@ -219,7 +210,7 @@ static void _print_rule(Gen* g, LlRule* rule) {
   _signature(g, rule, " {\n");
   fprintf(g->out, "printf(\"%%*s%s\\n\", depth * 2, \"\");\n", rule->name);
   _template(g, "@Ref at = _$_children(ref);\nuint64_t choices = _$_choices(&at, ");
-  fprintf(g->out, "%d);\n", (_choice_bitsize(rule->units) + 7) / 8);
+  fprintf(g->out, "%d);\n", (ll_choice_bitsize(rule->units) + 7) / 8);
   g->choice_at = 0;
   _print_units(g, rule->units);
   fputs("}\n", g->out);

@@ -1,177 +1,181 @@
 ------
-@fun "fun"
-@identifier "main"
-  @lparen "("
-  @rparen ")"
-  @lcurl "{"
-  @val "val"
-  @identifier "inc"
-  @assignment "="
-    @lcurl "{"
-    @identifier "x"
-    @colon ":"
-    @identifier "Int"
-    @arrow "->"
-    @identifier "x"
-    @add "+"
-    @integer_literal "1"
-    @rcurl "}"
-  @val "val"
-  @identifier "twice"
-  @assignment "="
-    @lcurl "{"
-    @identifier "y"
-    @colon ":"
-    @identifier "Int"
-    @arrow "->"
-    @identifier "inc"
-      @lparen "("
+  @identifier "main"
       @identifier "inc"
-        @lparen "("
-        @identifier "y"
-        @rparen ")"
-      @rparen ")"
-    @rcurl "}"
-  @nl "\x0a"
-  @rcurl "}"
-@nl "\x0a"
+          @identifier "x"
+            @identifier "Int"
+            @identifier "x"
+            @add "+ "
+            @integer_literal "1"
+    @sep "\x0a  "
+      @identifier "twice"
+          @identifier "y"
+            @identifier "Int"
+            @identifier "inc"
+              @identifier "inc"
+                @identifier "y"
+            @sep "\x0a  "
+    @sep "\x0a"
+@sep "\x0a"
 ------
 main
-  file
-    file_rest
-      nl_star
-      top_decl
-        declaration
-          fun_decl
-            @fun
-            simple_id
-              @identifier
-            value_params
-              parens
-                @lparen
-                @rparen
-            fun_body
-              block
-                @lcurl
-                block_content
-                  statement_content
-                    block_item
-                      statement
-                        declaration
-                          prop_decl
-                            val_var
-                              @val
-                            simple_id
-                              @identifier
-                            prop_init
-                              op_assignment
-                                @assignment
-                              expr
-                                postfix_expr
-                                  primary_expr
-                                    block
-                                      @lcurl
-                                      block_content
-                                        lambda_content
-                                          lambda_header
-                                            lambda_param
-                                              simple_id
-                                                @identifier
-                                              type_ann
-                                                op_colon
-                                                  @colon
-                                                type_ref
-                                                  type_atom
-                                                    simple_id
+  top_level
+    declaration
+      fun_decl
+        receiver_and_name
+          name_unit
+            @identifier
+        fun_params
+          params
+        body
+          fun_body
+            statement
+              property
+                receiver_and_name
+                  name_unit
+                    @identifier
+                property_value
+                  initializer
+                    annotated_expression
+                      expression
+                        conjunction
+                          equality
+                            comparison
+                              infix_operation
+                                elvis_expression
+                                  infix_call
+                                    range_expression
+                                      additive
+                                        multiplicative
+                                          as_expression
+                                            unary
+                                              postfix
+                                                primary
+                                                  lambda
+                                                    lambda_param
                                                       @identifier
-                                            op_arrow
-                                              @arrow
-                                          statement_content
-                                            block_item
-                                              statement
-                                                expr
-                                                  postfix_expr
-                                                    primary_expr
-                                                      simple_id
+                                                      type
+                                                        type_ref
+                                                          type_unit
+                                                            @identifier
+                                                    lambda_body
+                                                      statement
+                                                        inline_core
+                                                          expression
+                                                            conjunction
+                                                              equality
+                                                                comparison
+                                                                  infix_operation
+                                                                    elvis_expression
+                                                                      infix_call
+                                                                        range_expression
+                                                                          additive
+                                                                            multiplicative
+                                                                              as_expression
+                                                                                unary
+                                                                                  postfix
+                                                                                    primary
+                                                                                      @identifier
+                                                                            additive_operator
+                                                                              @add
+                                                                            multiplicative
+                                                                              as_expression
+                                                                                unary
+                                                                                  postfix
+                                                                                    primary
+                                                                                      literal
+                                                                                        @integer_literal
+            next_statement
+              @sep
+              statement
+                property
+                  receiver_and_name
+                    name_unit
+                      @identifier
+                  property_value
+                    initializer
+                      annotated_expression
+                        expression
+                          conjunction
+                            equality
+                              comparison
+                                infix_operation
+                                  elvis_expression
+                                    infix_call
+                                      range_expression
+                                        additive
+                                          multiplicative
+                                            as_expression
+                                              unary
+                                                postfix
+                                                  primary
+                                                    lambda
+                                                      lambda_param
                                                         @identifier
-                                                  expr_tail
-                                                    nl_star
-                                                    operator
-                                                      op_add
-                                                        @add
-                                                    nl_star
-                                                    postfix_expr
-                                                      primary_expr
-                                                        literal
-                                                          @integer_literal
-                                      @rcurl
-                    block_item
-                      statement
-                        declaration
-                          prop_decl
-                            val_var
-                              @val
-                            simple_id
-                              @identifier
-                            prop_init
-                              op_assignment
-                                @assignment
-                              expr
-                                postfix_expr
-                                  primary_expr
-                                    block
-                                      @lcurl
-                                      block_content
-                                        lambda_content
-                                          lambda_header
-                                            lambda_param
-                                              simple_id
-                                                @identifier
-                                              type_ann
-                                                op_colon
-                                                  @colon
-                                                type_ref
-                                                  type_atom
-                                                    simple_id
-                                                      @identifier
-                                            op_arrow
-                                              @arrow
-                                          statement_content
-                                            block_item
-                                              statement
-                                                expr
-                                                  postfix_expr
-                                                    primary_expr
-                                                      simple_id
-                                                        @identifier
-                                                    postfix_part
-                                                      parens
-                                                        @lparen
-                                                        parens_body
-                                                          parens_item
-                                                            inside_expr
-                                                              inside_postfix_expr
-                                                                inside_primary_expr
-                                                                  i_simple_id
-                                                                    @identifier
-                                                                inside_postfix_part
-                                                                  parens
-                                                                    @lparen
-                                                                    parens_body
-                                                                      parens_item
-                                                                        inside_expr
-                                                                          inside_postfix_expr
-                                                                            inside_primary_expr
-                                                                              i_simple_id
-                                                                                @identifier
-                                                                    @rparen
-                                                        @rparen
-                                      @rcurl
-                    block_item
-                      nl
-                        @nl
-                @rcurl
-      top_decl
-        nl
-          @nl
-      nl_star
+                                                        type
+                                                          type_ref
+                                                            type_unit
+                                                              @identifier
+                                                      lambda_body
+                                                        statement
+                                                          inline_core
+                                                            expression
+                                                              conjunction
+                                                                equality
+                                                                  comparison
+                                                                    infix_operation
+                                                                      elvis_expression
+                                                                        infix_call
+                                                                          range_expression
+                                                                            additive
+                                                                              multiplicative
+                                                                                as_expression
+                                                                                  unary
+                                                                                    postfix
+                                                                                      primary
+                                                                                        @identifier
+                                                                                      postfix_suffix
+                                                                                        paren
+                                                                                          arguments
+                                                                                            argument
+                                                                                              annotated_expression
+                                                                                                expression
+                                                                                                  conjunction
+                                                                                                    equality
+                                                                                                      comparison
+                                                                                                        infix_operation
+                                                                                                          elvis_expression
+                                                                                                            infix_call
+                                                                                                              range_expression
+                                                                                                                additive
+                                                                                                                  multiplicative
+                                                                                                                    as_expression
+                                                                                                                      unary
+                                                                                                                        postfix
+                                                                                                                          primary
+                                                                                                                            @identifier
+                                                                                                                          postfix_suffix
+                                                                                                                            paren
+                                                                                                                              arguments
+                                                                                                                                argument
+                                                                                                                                  annotated_expression
+                                                                                                                                    expression
+                                                                                                                                      conjunction
+                                                                                                                                        equality
+                                                                                                                                          comparison
+                                                                                                                                            infix_operation
+                                                                                                                                              elvis_expression
+                                                                                                                                                infix_call
+                                                                                                                                                  range_expression
+                                                                                                                                                    additive
+                                                                                                                                                      multiplicative
+                                                                                                                                                        as_expression
+                                                                                                                                                          unary
+                                                                                                                                                            postfix
+                                                                                                                                                              primary
+                                                                                                                                                                @identifier
+                                                        next_statement
+                                                          @sep
+            next_statement
+              @sep
+  next_top_level
+    @sep

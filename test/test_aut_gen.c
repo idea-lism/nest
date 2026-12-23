@@ -28,8 +28,9 @@ typedef struct {
 typedef struct {
   Node nodes[MAX_NODE_SIZE];
   int32_t node_size;
-  int32_t action_size;                  // action ids are 1..action_size
-  int32_t regexps[MAX_ACTION_SIZE + 1]; // nodes by action id
+  int32_t action_size;                     // action ids are 1..action_size
+  int32_t regexps[MAX_ACTION_SIZE + 1];    // nodes by action id
+  int32_t action_ids[MAX_ACTION_SIZE + 1]; // what the scanner calls them
   bool is_conditional[MAX_ACTION_SIZE + 1];
 } Lexer;
 
@@ -64,6 +65,7 @@ static Lexer _random_lexer(uint32_t* seed) {
   for (int32_t action_id = 1; action_id <= l.action_size; action_id++) {
     l.regexps[action_id] = _random_node(&l, seed, (int32_t)_rand(seed, 4));
     l.is_conditional[action_id] = _rand(seed, 3) == 0;
+    l.action_ids[action_id] = 1 + (int32_t)_rand(seed, 20); // in any order, and shared with other lexers
   }
   return l;
 }
@@ -94,7 +96,7 @@ static ReIr _lower(ReIr ir, Lexer* l, int32_t at) {
   return _emit(ir, RE_IR_RPAREN, 0, 0);
 }
 
-static MIR_item_t _gen(MIR_context_t ctx, Lexer* l, const char* name) {
+static Aut* _aut(Lexer* l) {
   Aut* aut = aut_new();
   Re* re = re_new(aut);
   re_lparen(re);
@@ -112,9 +114,21 @@ static MIR_item_t _gen(MIR_context_t ctx, Lexer* l, const char* name) {
   }
   re_rparen(re);
   aut_optimize(aut);
-  MIR_item_t scan = aut_gen(ctx, aut, name);
   re_del(re);
-  aut_del(aut);
+  return aut;
+}
+
+// One function for all, like the scopes of a grammar.
+static MIR_item_t _gen(MIR_context_t ctx, Lexer* lexers, size_t size) {
+  AutInput* inputs = darray_new(sizeof(AutInput), size);
+  for (size_t i = 0; i < size; i++) {
+    inputs[i] = (AutInput){_aut(&lexers[i]), lexers[i].action_ids};
+  }
+  MIR_item_t scan = aut_gen(ctx, inputs, size, "scan");
+  for (size_t i = 0; i < size; i++) {
+    aut_del(inputs[i].aut);
+  }
+  darray_del(inputs);
   return scan;
 }
 
@@ -146,7 +160,16 @@ static uint32_t _ends(Lexer* l, int32_t at, const int32_t* input, uint32_t start
   return 0;
 }
 
-// The longest match, then the smallest action whose lookahead holds.
+static int32_t _choose(Lexer* l, const uint32_t* ends, int32_t end) {
+  for (int32_t action_id = 1; action_id <= l->action_size; action_id++) {
+    if ((ends[action_id] >> end & 1) && (!l->is_conditional[action_id] || rt_holds(end, l->action_ids[action_id]))) {
+      return l->action_ids[action_id];
+    }
+  }
+  return 0;
+}
+
+// The longest match, then the smallest action whose lookahead holds. If there is none, the same for the empty match.
 static int32_t _expected(Lexer* l, const int32_t* input, int32_t start, int32_t* end) {
   uint32_t ends[MAX_ACTION_SIZE + 1];
   uint32_t all = 0;
@@ -158,12 +181,12 @@ static int32_t _expected(Lexer* l, const int32_t* input, int32_t start, int32_t*
   for (int32_t i = start; i <= INPUT_SIZE; i++) {
     *end = all >> i & 1 ? i : *end;
   }
-  for (int32_t action_id = 1; action_id <= l->action_size; action_id++) {
-    if ((ends[action_id] >> *end & 1) && (!l->is_conditional[action_id] || rt_holds(*end, action_id))) {
-      return action_id;
-    }
+  int32_t action_id = _choose(l, ends, *end);
+  if (!action_id && (all >> start & 1)) {
+    *end = start;
+    action_id = _choose(l, ends, start);
   }
-  return 0;
+  return action_id;
 }
 
 static void _random_input(uint32_t* seed, int32_t* input) {
@@ -179,39 +202,47 @@ static void _link(MIR_context_t ctx, MIR_module_t module) {
   MIR_load_external(ctx, "lex_next", (void*)lex_next);
   MIR_load_external(ctx, "lex_accept", (void*)lex_accept);
   MIR_load_external(ctx, "lex_holds", (void*)lex_holds);
+  MIR_load_external(ctx, "lex_retreat", (void*)lex_retreat);
   MIR_link(ctx, MIR_set_gen_interface, NULL);
 }
 
 static void test_random_lexers(void) {
+  enum { LEXER_SIZE = 3 };
   uint32_t seed = 1;
   int32_t matches = 0;
   int32_t rejected = 0; // by every lookahead
-  for (int32_t round = 0; round < 3000; round++) {
-    Lexer l = _random_lexer(&seed);
+  int32_t retreats = 0;
+  for (int32_t round = 0; round < 1000; round++) {
+    Lexer lexers[LEXER_SIZE];
+    for (int32_t i = 0; i < LEXER_SIZE; i++) {
+      lexers[i] = _random_lexer(&seed);
+    }
     MIR_context_t ctx = MIR_init();
     MIR_gen_init(ctx);
     MIR_module_t module = MIR_new_module(ctx, "m");
-    MIR_item_t scan = _gen(ctx, &l, "scan");
+    MIR_item_t scan = _gen(ctx, lexers, LEXER_SIZE);
     MIR_finish_module(ctx);
     _link(ctx, module);
-    for (int32_t i = 0; i < INPUTS_PER_LEXER; i++) {
+    for (int32_t i = 0; i < LEXER_SIZE * INPUTS_PER_LEXER; i++) {
+      int32_t at = i % LEXER_SIZE;
       int32_t input[INPUT_SIZE];
       _random_input(&seed, input);
       for (int32_t start = 0; start <= INPUT_SIZE; start++) {
         int32_t end;
-        int32_t expected = _expected(&l, input, start, &end);
-        RtLexer rt = {.input = input, .size = INPUT_SIZE, .at = start, .end = start};
-        int64_t actual = ((int64_t (*)(int64_t))scan->addr)((int64_t)&rt);
+        int32_t expected = _expected(&lexers[at], input, start, &end);
+        RtLexer rt = {.input = input, .size = INPUT_SIZE, .at = start, .start = start, .end = start};
+        int64_t actual = ((int64_t (*)(int64_t, int64_t))scan->addr)((int64_t)&rt, at);
         assert(actual == expected && rt.end == end);
         matches += expected && end > start;
         rejected += !expected && end > start;
+        retreats += expected && end == start && rt.at > start + 1;
       }
     }
     MIR_gen_finish(ctx);
     MIR_finish(ctx);
   }
-  printf("(%d matches, %d rejected) ", matches, rejected);
-  assert(matches > 100000 && rejected > 1000);
+  printf("(%d matches, %d rejected, %d retreats) ", matches, rejected, retreats);
+  assert(matches > 100000 && rejected > 1000 && retreats > 1000);
 }
 
 // How many codepoints the scanner of two literals reads.
@@ -233,13 +264,13 @@ static int32_t _reads(const char* x, const char* y, const int32_t* input, int32_
   re_action(re, 2);
   re_rparen(re);
   aut_optimize(aut);
-  MIR_item_t scan = aut_gen(ctx, aut, "scan");
+  MIR_item_t scan = aut_gen(ctx, &(AutInput){.aut = aut}, 1, "scan");
   MIR_finish_module(ctx);
   re_del(re);
   aut_del(aut);
   _link(ctx, module);
   RtLexer rt = {.input = input, .size = size};
-  ((int64_t (*)(int64_t))scan->addr)((int64_t)&rt);
+  ((int64_t (*)(int64_t, int64_t))scan->addr)((int64_t)&rt, 0);
   MIR_gen_finish(ctx);
   MIR_finish(ctx);
   return rt.reads;
@@ -270,7 +301,6 @@ static int _run(const char* const argv[], char* output, size_t cap) {
   return exit_code;
 }
 
-// Many scanners in one module, like the scopes of a grammar.
 static void test_write_c(void) {
   enum { LEXER_SIZE = 50 };
   static Lexer lexers[LEXER_SIZE];
@@ -278,12 +308,10 @@ static void test_write_c(void) {
   MIR_context_t ctx = MIR_init();
   MIR_module_t module = MIR_new_module(ctx, "m");
   for (int32_t i = 0; i < LEXER_SIZE; i++) {
-    char name[32];
-    sprintf(name, "scan_%d", i);
     lexers[i] = _random_lexer(&seed);
-    _gen(ctx, &lexers[i], name);
-    MIR_new_export(ctx, name);
   }
+  _gen(ctx, lexers, LEXER_SIZE);
+  MIR_new_export(ctx, "scan");
   MIR_finish_module(ctx);
   FILE* out = fopen(BUILD_DIR "/generated_aut.c", "w");
   assert(out);
@@ -292,9 +320,9 @@ static void test_write_c(void) {
   MIR_finish(ctx);
 
   fputs("static int32_t input[10];\n"
-        "static void check(int64_t (*scan)(int64_t), int32_t start, int32_t action_id, int32_t end) {\n"
-        "  RtLexer rt = {.input = input, .size = 10, .at = start, .end = start};\n"
-        "  if (scan((int64_t)&rt) != action_id || rt.end != end) { puts(\"mismatch\"); exit(1); }\n"
+        "static void check(int32_t lexer, int32_t start, int32_t action_id, int32_t end) {\n"
+        "  RtLexer rt = {.input = input, .size = 10, .at = start, .start = start, .end = start};\n"
+        "  if (scan((int64_t)&rt, lexer) != action_id || rt.end != end) { puts(\"mismatch\"); exit(1); }\n"
         "}\n"
         "int main(void) {\n",
         out);
@@ -307,7 +335,7 @@ static void test_write_c(void) {
     int32_t end;
     int32_t start = (int32_t)_rand(&seed, INPUT_SIZE);
     int32_t action_id = _expected(&lexers[i % LEXER_SIZE], input, start, &end);
-    fprintf(out, "check(scan_%d, %d, %d, %d);\n", i % LEXER_SIZE, start, action_id, end);
+    fprintf(out, "check(%d, %d, %d, %d);\n", i % LEXER_SIZE, start, action_id, end);
   }
   fputs("}\n", out);
   fclose(out);

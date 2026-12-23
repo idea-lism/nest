@@ -1,0 +1,5 @@
+class A {
+  val b = )
+  fun c(d Int) = 1
+  fun e() = 2
+}

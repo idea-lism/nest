@@ -164,7 +164,8 @@ typedef struct {
   "%.w=e|.fail\n%.u=.end|f\n"                                                                                          \
   "M! - ; a+ a ; z .w a ; >S ; >T ; EOF .end\n"                                                                        \
   "S! b .v .begin s ; a a ; ab+z b ; Ea !c .w b ; z .w ; >S ; >T ; c .end ; ca+z .end e ; cE .u\n"                     \
-  "T  C .begin ; a s ; >S ; E .end"
+  "T  C !>X .begin ; a s ; >S ; E .end\n"                                                                              \
+  "X  - ; a+ ; >S ; E .end ; z .w"
 
 static void _random_cps(uint32_t* seed, int32_t* cps, int32_t size) {
   const int32_t codepoints[] = {'a', 'b', 'c', 'c', 0xe9, 0x4e2d, 'z'};
@@ -278,6 +279,16 @@ static void test_edits_outside(void) {
   _expect_edits(nested, "xaycea.", (int32_t[]){1, 6}, "bz");
   // the first lookahead has read further than the one that holds
   _expect_edits("M! - ; >S ; [a-z] a ; EOF .end\nS! b .begin ; c &az a .end ; c &a .end", "bca.", (int32_t[]){3}, "z");
+  // a trial has read further than the scope that ran it, before it said no
+  _expect_edits("M! - ; >S ; [a-z] a ; EOF .end\nS! b .begin ; c &>X a .end ; c .end\nX  - ; [a-b] ; z .end", "bcaba.",
+                (int32_t[]){5}, "z");
+  // its first step has read further than its last one
+  _expect_edits("M! - ; >S ; [a-z] a ; EOF .end\nS! b .begin ; c &>X a .end ; c .end\nX  - ; a|abcz ; b .end", "bcabc.",
+                (int32_t[]){5}, "z");
+  // what the leader tries is behind the scope
+  _expect_edits(
+      "M! - ; >S ; >T ; [a-z] a ; EOF .end\nS! b &>X .begin ; c .end\nT! b .begin ; c b .end\nX  - ; [a-c] ; z .end",
+      "bcaba.", (int32_t[]){5, 5}, "z.");
 }
 
 static void test_edits(void) {

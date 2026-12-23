@@ -88,7 +88,9 @@ static void _dump_unit(Text* t, ParseState* ps, VpaUnit* unit) {
   }
   if (unit->lookahead.kind) {
     _print(t, unit->lookahead.kind == VPA_LOOKAHEAD_POSITIVE ? " &" : " !");
-    if (unit->lookahead.hook_id) {
+    if (unit->lookahead.scope_id) {
+      _print(t, "%d", unit->lookahead.scope_id);
+    } else if (unit->lookahead.hook_id) {
       _print(t, ".%s", symtab_get(&ps->vpa.hooks, unit->lookahead.hook_id));
     } else {
       _dump_re(t, unit->lookahead.re);
@@ -142,6 +144,17 @@ static const char* _dump(ParseState* ps) {
   for (size_t i = 0; i < darray_size(ps->vpa.effect_decls); i++) {
     _print(&t, "effect .%s =", symtab_get(&ps->vpa.hooks, ps->vpa.effect_decls[i].hook_id));
     _dump_actions(&t, ps, ps->vpa.effect_decls[i].effects);
+    _print(&t, "\n");
+  }
+  for (size_t i = 0; i < darray_size(ps->examples); i++) {
+    HookExample* e = &ps->examples[i];
+    _print(&t, "example %d:%d '%.*s' .%s =", e->source_line, e->source_col, (int)darray_size(e->text), e->text,
+           symtab_get(&ps->vpa.hooks, e->hook_id));
+    if (e->effects) {
+      _dump_actions(&t, ps, e->effects);
+    } else {
+      _print(&t, " true");
+    }
     _print(&t, "\n");
   }
   for (size_t i = 0; i < darray_size(ps->vpa.re_frags); i++) {
@@ -213,12 +226,16 @@ static void test_vpa(void) {
           "  s\n"
           "  '}' .end\n"
           "}\n"
-          "bare = '\\'' .begin\n"
+          "bare = '\\'' &main .begin\n"
+          "%example 'a\\{e9}\\\"' .check = .end | @char # escapes\n"
+          "%example \"\" .is_type = true\n"
           "[[ll]]\n"
           "main = s\n"
           "s = @a*\n",
           "ignore comment\nignore space\n"
           "effect .check = @char .end\n"
+          "example 33:21 'aé\"' .check = .end @char\n"
+          "example 34:13 '' .is_type = true\n"
           "define 0 /([a-z_]([\\w]+|))/\n"
           // 7 tokens, so scopes begin at 8. Macros have none.
           "8:1 main 8 8:8 //\n"
@@ -239,9 +256,9 @@ static void test_vpa(void) {
           "  28:3 *ops\n"
           "  29:3 call 9\n"
           "  30:3 /}/ .end\n"
-          "32:1 bare 10 32:8 /'/ .begin\n"
-          "34:1 main 8 = scope9\n"
-          "35:1 s 9 = @a*\n");
+          "32:1 bare 10 32:8 /'/ &8 .begin\n"
+          "36:1 main 8 = scope9\n"
+          "37:1 s 9 = @a*\n");
 }
 
 static void test_ll(void) {
@@ -296,12 +313,13 @@ static int32_t _match(const char* matcher, const char* text) {
   MIR_context_t ctx = MIR_init();
   MIR_gen_init(ctx);
   MIR_module_t module = MIR_new_module(ctx, "m");
-  MIR_item_t scan = aut_gen(ctx, aut, "scan");
+  MIR_item_t scan = aut_gen(ctx, &(AutInput){.aut = aut}, 1, "scan");
   MIR_finish_module(ctx);
   MIR_load_module(ctx, module);
   MIR_load_external(ctx, "lex_next", (void*)lex_next);
   MIR_load_external(ctx, "lex_accept", (void*)lex_accept);
   MIR_load_external(ctx, "lex_holds", (void*)lex_holds);
+  MIR_load_external(ctx, "lex_retreat", (void*)lex_retreat);
   MIR_link(ctx, MIR_set_gen_interface, NULL);
 
   int32_t input[32];
@@ -310,7 +328,7 @@ static int32_t _match(const char* matcher, const char* text) {
   for (int32_t i = 0; i < lexer.size; i++) {
     input[i] = ustr_cp_at(s, i);
   }
-  int64_t action_id = ((int64_t (*)(int64_t))MIR_gen(ctx, scan))((int64_t)&lexer);
+  int64_t action_id = ((int64_t (*)(int64_t, int64_t))MIR_gen(ctx, scan))((int64_t)&lexer, 0);
 
   ustr_del(s);
   MIR_gen_finish(ctx);
@@ -395,7 +413,7 @@ static void test_errors(void) {
       {"\n [[ll]]\nmain = @a", "2:2: expected a [[vpa]] line"},
       {"[[vpa]] main = {", "1:1: unexpected '['"},
       {"[[vpa]]\n", "2:1: unexpected end of input"},
-      {"[[vpa]]\n[[ll]]\nmain = @a", "2:1: expected a rule, *macro, %ignore, %effect or %define"},
+      {"[[vpa]]\n[[ll]]\nmain = @a", "2:1: expected a rule, *macro, %ignore, %effect, %define or %example"},
       {"[[vpa]]\na = /x/", "2:8: unexpected end of input"},
       {"[[vpa]]\na = /x/\n[[ll]] x", "3:1: unexpected '['"},
       {"[[vpa]]\na = /x/\n[[ll]]\n", "4:1: expected a rule name"},
@@ -433,6 +451,8 @@ static void test_errors(void) {
       {"[[vpa]]\nmain = {\n  *a @a\n}" LL, "3:6: expected a line break"},
       {"[[vpa]]\nmain = {\n  a &/x/\n}" LL, "3:5: expected a line break"},
       {"[[vpa]]\nmain = {\n  /a/ &.end\n}" LL, "3:8: expected a user hook"},
+      {"[[vpa]]\nmain = {\n  /a/ &x\n}" LL, "3:3: undefined scope x"},
+      {"[[vpa]]\nmain = /a/ !x .begin" LL, "2:8: undefined scope x"},
       {"[[vpa]]\nmain = {\n  /a/ ! @a\n}" LL, "3:9: expected a user hook"},
       {"[[vpa]]\n*a = @{\n  /x/\n}" LL, "3:3: expected a string"},
       {"[[vpa]]\n*a = @{\n  \"x\" @a\n}" LL, "3:7: expected a line break"},
@@ -447,6 +467,15 @@ static void test_errors(void) {
       {"[[vpa]]\n%effect .a = @a | .b" LL, "2:19: expected a @token, .begin, .end or .fail"},
       {"[[vpa]]\n%effect .a = @a |" LL, "2:18: expected a @token, .begin, .end or .fail"},
       {"[[vpa]]\n%effect .a = @a\n%effect .a = @b" LL, "3:9: the effects of .a are already defined"},
+      {"[[vpa]]\nmain = {\n  true\n}" LL, "3:3: undefined scope true"},
+      {"[[vpa]]\n%example .a = true" LL, "2:10: expected a string"},
+      {"[[vpa]]\n%example /a/ .a = true" LL, "2:10: expected a string"},
+      {"[[vpa]]\n%example 'a' .end = true" LL, "2:14: expected a user hook"},
+      {"[[vpa]]\n%example 'a' .a true" LL, "2:17: expected '='"},
+      {"[[vpa]]\n%example 'a' .a = false" LL, "2:19: expected true, a @token, .begin, .end or .fail"},
+      {"[[vpa]]\n%example 'a' .a = truex" LL, "2:19: expected true, a @token, .begin, .end or .fail"},
+      {"[[vpa]]\n%example 'a' .a = @a | true" LL, "2:24: expected true, a @token, .begin, .end or .fail"},
+      {"[[vpa]]\n%example 'a' .a = true | @a" LL, "2:24: expected a line break"},
       {"[[vpa]]\n%define ADD /x/" LL, "2:9: \\{ADD} is a codepoint, take another name"},
       {"[[vpa]]\n%define EOF /x/" LL, "2:9: expected a fragment name"},
       {"[[vpa]]\n%define ID 'x'" LL, "2:12: expected a regexp"},

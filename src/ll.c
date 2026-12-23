@@ -131,6 +131,17 @@ bool ll_is_optional(const LlUnit* unit) { return unit->multiplier == LL_MAYBE ||
 
 bool ll_is_repetition(const LlUnit* unit) { return unit->multiplier == LL_PLUS || unit->multiplier == LL_STAR; }
 
+int32_t ll_choice_bitsize(LlUnits units) {
+  int32_t bitsize = 0;
+  for (size_t i = 0; i < darray_size(units); i++) {
+    bitsize += units[i].branches ? ll_group_bitsize(&units[i]) : ll_is_optional(&units[i]);
+    for (size_t j = 0; j < darray_size(units[i].branches); j++) {
+      bitsize += ll_choice_bitsize(units[i].branches[j].units);
+    }
+  }
+  return bitsize;
+}
+
 LlRule* ll_definition(LlRules rules, LlSymbol symbol) {
   if (symbol < 0) {
     return &rules[-symbol - 1];

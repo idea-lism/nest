@@ -4,6 +4,7 @@
 #include "vpa_grammar.h"
 
 #define MAX_INPUT_SIZE 30
+#define MAX_TRIAL_SIZE 500 // per input: trials in trials can take exponential time
 
 typedef struct {
   Grammar grammar;
@@ -86,9 +87,95 @@ static void test_lookahead(void) {
           "M[0,0]( a[0,1] b[1,2] b[2,3] c[3,4] b[4,5] b[5,6] )[6,6] ");
   _expect("M! - ; >S ; a a ; EOF .end\nS! ( .begin ; \"\" &a .end ; b b", "(ba",
           "M[0,0]( S[0,1]( b[1,2] )[2,2] a[2,3] )[3,3] ");
+  // but if every lookahead fails, an empty line gets its turn
+  _expect("M! - ; >S ; ab|c c ; b b ; a a ; EOF .end\nS! ( .begin ; a b ; a+b &c c ; \"\" .end", "(aab",
+          "M[0,0]( S[0,1]( )[1,1] a[1,2] c[2,4] )[4,4] ");
   const char* hook = "M! - ; a &.v a ; a !.v b ; EOF .end";
   _expect_with(hook, "a", &(int32_t){1}, "M[0,0]( .v[0,1] a[0,1] )[1,1] ");
   _expect_with(hook, "a", &(int32_t){0}, "M[0,0]( .v[0,1] .v[0,1] b[0,1] )[1,1] ");
+  // the same action, but another lookahead
+  _expect_with("M! - ; a &.v a ; b &.w a ; EOF .end", "ab", &(int32_t){1},
+               "M[0,0]( .v[0,1] a[0,1] .w[1,2] a[1,2] )[2,2] ");
+  _expect("M! - ; a &b a ; b &c a ; c c ; EOF .end", "abc", "M[0,0]( a[0,1] a[1,2] c[2,3] )[3,3] ");
+}
+
+static void test_trials(void) {
+  // L and B begin with the same text: L only in front of names and an `=`
+  const char* src = "M! - ; >L ; >B ; EOF .end\n"
+                    "L! ( &>X .begin s ; b b ; = ; ) .end\n"
+                    "B! ( .begin ; b c ; >L ; >B ; ) .end\n"
+                    "X  - ; b d ; >N ; = .end\n"
+                    "N! { .begin ; = e ; b ; >N ; } .end";
+  _expect(src, "(b=b)", "M[0,0]( L[0,1]( s[0,1] b[1,2] b[3,4] )[4,5] )[5,5] ");
+  _expect(src, "(b)", "M[0,0]( B[0,1]( c[1,2] )[2,3] )[3,3] ");
+  _expect(src, "((b=))", "M[0,0]( B[0,1]( L[1,2]( s[1,2] b[2,3] )[4,5] )[5,6] )[6,6] ");
+  _expect(src, "(b", "M[0,0]( B[0,1]( c[1,2] )[2,2] )[2,2] unclosed B[2,2] "); // X doesn't accept the end
+  // the `=` in brackets is not the one, at any depth. L has no line for them.
+  _expect(src, "({{=}=}b)", "M[0,0]( B[0,1]( c[7,8] )[8,9] )[9,9] skipped B[1,7] ");
+  _expect(src, "({{=}=}=)", "M[0,0]( L[0,1]( s[0,1] )[8,9] )[9,9] skipped L[1,3] skipped L[4,5] skipped L[6,7] ");
+  _expect(src, "({{=)", "M[0,0]( B[0,1]( )[4,5] )[5,5] skipped B[1,4] ");
+
+  // yes, by each kind of end
+  _expect("M! - ; a &>X a ; b b ; EOF .end\nX  - ; b ; EOF .end", "abb", "M[0,0]( a[0,1] b[1,2] b[2,3] )[3,3] ");
+  _expect("M! - ; a &>X a ; b b ; EOF .end\nX  - ; c ; \"\" .end", "ab", "M[0,0]( a[0,1] b[1,2] )[2,2] ");
+  // no: .fail, also in a scope of its own
+  _expect("M! - ; a !>X a ; b b ; EOF .end\nX  - ; b .fail ; \"\" .end", "ab", "M[0,0]( a[0,1] b[1,2] )[2,2] ");
+  _expect("M! - ; a !>X a ; b b ; EOF .end\nX  - ; >S ; \"\" .end\nS! b .begin ; EOF .fail ; c .end", "ab",
+          "M[0,0]( a[0,1] b[1,2] )[2,2] ");
+  // the action ends with the scope it began in: no second .end, .fail or hook
+  _expect("M! - ; >S ; a a ; EOF .end\nS! ( .begin ; b &>X b ; c c ; ) .end\nX  - ; c .end .end .v .fail", "(bc)a",
+          "M[0,0]( S[0,1]( b[1,2] c[2,3] )[3,4] a[4,5] )[5,5] ");
+  _expect("M! - ; a &>X a ; b b ; c c ; EOF .end\nX  - ; >S ; c .fail\nS! b .begin ; c .end .end .fail", "abc",
+          "M[0,0]( a[0,1] b[1,2] c[2,3] )[3,3] ");
+  // a trial in a trial. The match is still the outer one.
+  _expect("M! - ; a+ &>X a ; b b ; c c ; EOF .end\nX  - ; b &>Y .end\nY  - ; c .end", "aabc",
+          "M[0,0]( a[0,2] b[2,3] c[3,4] )[4,4] ");
+  _expect("M! - ; a &>X a ; b b ; EOF .end\nX  - ; b &>X ; b .end", "abbb",
+          "M[0,0]( a[0,1] b[1,2] b[2,3] b[3,4] )[4,4] ");
+  // the same action, but another trial
+  _expect("M! - ; a &>X a ; b &>Y a ; c c ; EOF .end\nX  - ; b .end\nY  - ; c .end", "abc",
+          "M[0,0]( a[0,1] a[1,2] c[2,3] )[3,3] ");
+  // hooks of the trial get their own match, and an empty line can start one
+  _expect_with("M! - ; aa &>X a ; b b ; c c ; EOF .end\nX  - ; b &.v ; c .w .end", "aabc", &(int32_t){1},
+               "M[0,0]( .v[2,3] .w[3,4] a[0,2] b[2,3] c[3,4] )[4,4] ");
+  _expect("M! - ; >S ; a a ; EOF .end\nS! ( .begin ; b b ; \"\" &>X .end\nX  - ; a .end", "(ba",
+          "M[0,0]( S[0,1]( b[1,2] )[2,2] a[2,3] )[3,3] ");
+}
+
+// Nothing runs behind the end of `main`.
+static void test_end_of_main(void) {
+  _expect("M! - ; a a ; EOF .end a .v .end", "a", "M[0,0]( a[0,1] )[1,1] ");
+  _expect("M! - ; >S ; EOF .end\nS! ( .begin ; ) .end .end a", "()a", "M[0,0]( S[0,1]( )[1,2] )[1,2] ");
+}
+
+static int32_t _count_hook(void* data, int32_t hook_id, Span span) {
+  (void)hook_id;
+  _trace("%d[%d,%d] ", (int)++*(int32_t*)data, span.start, span.end);
+  return 1;
+}
+
+static int32_t _save_count(void* data) { return *(int32_t*)data; }
+
+static void _load_count(void* data, int32_t state) { *(int32_t*)data = state; }
+
+// Each trial begins with the state around it, and leaves it as it was.
+static void test_hook_state(void) {
+  Compiled c =
+      _compile("M! - ; a &>X .v ; a .v ; b .v ; c ; EOF .end\nX  - ; b &>Y .v ; b .v ; c .end\nY  - ; b .v .end");
+  c.code.hook = _count_hook;
+  int32_t count = 0;
+  Tree* tree = tree_new();
+  char* text = ustr_new(6, "abbcab");
+  trace_size = 0;
+  lex_run(&c.code, NULL, tree, text, NULL, (LexUser){&count, _save_count, _load_count});
+  const char* expected = "M[0,0]( 1[2,3] 1[1,2] 2[2,3] 1[0,1] 2[1,2] 3[2,3] 4[5,6] 4[4,5] 5[5,6] )[6,6] ";
+  if (strcmp(trace, expected) != 0) {
+    printf("\nexpected %s\nactual   %s\n", expected, trace);
+    exit(1);
+  }
+  tree_del(tree);
+  ustr_del(text);
+  _del_compiled(&c);
 }
 
 static void test_effects(void) {
@@ -113,6 +200,8 @@ typedef struct {
   int32_t start;
   int32_t end;
   bool has_failed;
+  bool is_trial;
+  int32_t* trial_sizes; // by answer
   struct {
     char kind;
     int32_t scope_id;
@@ -156,33 +245,53 @@ static int32_t _reference_hook(Reference* r, int32_t hook_id) {
   return trace_hook(NULL, hook_id, (Span){r->start, r->end});
 }
 
+static void _reference_step(Reference* r);
+
+static int32_t _sum(const int32_t* sizes) { return sizes[0] + sizes[1]; }
+
+static bool _reference_try(const Reference* r, int32_t scope_id) {
+  if (_sum(r->trial_sizes) > MAX_TRIAL_SIZE) {
+    return false; // not compared
+  }
+  Reference trial = *r;
+  trial.is_trial = true;
+  trial.scopes[0] = _find_scope(r->g, scope_id);
+  trial.depth = 1;
+  do {
+    _reference_step(&trial);
+  } while (trial.depth && !trial.has_failed);
+  r->trial_sizes[!trial.has_failed]++;
+  return !trial.has_failed;
+}
+
 static bool _reference_holds(Reference* r, Line* line) {
   if (!line->lookahead) {
     return true;
   }
-  bool holds = line->lookahead_hook ? _reference_hook(r, line->lookahead_hook) != 0
-                                    : _ends(r, &line->lookahead_pattern, r->end) != 0;
+  bool holds = line->lookahead_scope_id ? _reference_try(r, line->lookahead_scope_id)
+               : line->lookahead_hook   ? _reference_hook(r, line->lookahead_hook) != 0
+                                        : _ends(r, &line->lookahead_pattern, r->end) != 0;
   return holds == (line->lookahead == '&');
 }
 
 static void _reference_end(Reference* r) {
-  if (r->scopes[--r->depth]->has_parser) {
+  if (r->scopes[--r->depth]->has_parser && !r->is_trial) {
     r->piece_size--;
     ll_end(NULL, (Span){r->start, r->end});
   }
 }
 
 static void _reference_unit(Reference* r, int32_t unit, Scope* callee) {
-  if (r->has_failed) {
+  if (r->has_failed || !r->depth) {
     return;
   }
   if (unit > 0) {
-    if (unit != r->g->ignored) {
+    if (unit != r->g->ignored && !r->is_trial) {
       ll_feed(NULL, unit, (Span){r->start, r->end});
     }
   } else if (unit == -HOOK_ID_BEGIN) {
     r->scopes[r->depth++] = callee;
-    if (callee->has_parser) {
+    if (callee->has_parser && !r->is_trial) {
       r->pieces[r->piece_size++] = ++r->piece_count;
       ll_begin(NULL, callee->id, (Span){r->start, r->end});
     }
@@ -225,16 +334,25 @@ static void _reference_step(Reference* r) {
     for (int32_t at = r->start; at <= r->size; at++) {
       r->end = all >> at & 1 ? at : r->end;
     }
-    for (int32_t i = 0; i < scope->line_size && !chosen; i++) {
-      if ((ends[i] >> r->end & 1) && _reference_holds(r, lines[i])) {
-        chosen = lines[i];
-        callee = scope->lines[i].kind == '>' ? _find_scope(r->g, scope->lines[i].call_scope_id) : NULL;
+    for (;;) {
+      for (int32_t i = 0; i < scope->line_size && !chosen; i++) {
+        if ((ends[i] >> r->end & 1) && _reference_holds(r, lines[i])) {
+          chosen = lines[i];
+          callee = scope->lines[i].kind == '>' ? _find_scope(r->g, scope->lines[i].call_scope_id) : NULL;
+        }
       }
+      if (chosen || r->end == r->start || !(all >> r->start & 1)) {
+        break;
+      }
+      r->end = r->start; // the empty lines get their turn
     }
   }
   r->has_failed = !chosen;
   for (int32_t i = 0; chosen && i < chosen->unit_size; i++) {
     _reference_unit(r, chosen->units[i], callee);
+  }
+  if (r->has_failed && r->is_trial) {
+    return;
   }
   if (r->has_failed) {
     if (!is_eof && r->end == r->start) {
@@ -258,9 +376,9 @@ static void _reference_step(Reference* r) {
   }
 }
 
-static void _reference_run(Grammar* g, const int32_t* input, int32_t size) {
+static void _reference_run(Grammar* g, const int32_t* input, int32_t size, int32_t* trial_sizes) {
   static Reference r;
-  r = (Reference){.g = g, .input = input, .size = size};
+  r = (Reference){.g = g, .input = input, .size = size, .trial_sizes = trial_sizes};
   trace_size = 0;
   trace[0] = 0;
   r.scopes[r.depth++] = &g->scopes[0];
@@ -291,7 +409,9 @@ static void test_random_grammars(void) {
   static char expected[sizeof(trace)];
   size_t trace_total = 0;
   int32_t clean_size = 0;
-  for (int32_t round = 0; round < 500; round++) {
+  int32_t all_trial_sizes[2] = {0};
+  int32_t skipped_size = 0;
+  for (int32_t round = 0; round < 1200; round++) {
     char src[2048];
     _random_scopes(&seed, src);
     Compiled c = _compile(src);
@@ -299,7 +419,14 @@ static void test_random_grammars(void) {
       int32_t input[MAX_INPUT_SIZE];
       char text[MAX_INPUT_SIZE * 4 + 1];
       int32_t size = _random_input(&seed, input, text);
-      _reference_run(&c.grammar, input, size);
+      int32_t trial_sizes[2] = {0};
+      _reference_run(&c.grammar, input, size, trial_sizes);
+      if (_sum(trial_sizes) > MAX_TRIAL_SIZE) {
+        skipped_size++;
+        continue;
+      }
+      all_trial_sizes[0] += trial_sizes[0];
+      all_trial_sizes[1] += trial_sizes[1];
       strcpy(expected, trace);
       trace_run(&c.code, text, NULL);
       if (strcmp(trace, expected) != 0) {
@@ -311,8 +438,9 @@ static void test_random_grammars(void) {
     }
     _del_compiled(&c);
   }
-  printf("(%zu bytes of trace, %d inputs without errors) ", trace_total, clean_size);
-  assert(trace_total > 1000000 && clean_size > 80);
+  printf("(%zu bytes of trace, %d inputs without errors, trials: %d yes, %d no, %d inputs skipped) ", trace_total,
+         clean_size, all_trial_sizes[1], all_trial_sizes[0], skipped_size);
+  assert(trace_total > 1000000 && clean_size > 80 && all_trial_sizes[1] > 5000 && all_trial_sizes[0] > 5000);
 }
 
 // --- The same module as C ---
@@ -332,9 +460,10 @@ static int _run_process(const char* const argv[], char* output, size_t cap) {
 
 static void test_write_c(void) {
   const char* src = "%ignore x\n%.w=e|.fail\n%.u=f|.end\n"
-                    "M! - ; a+ &b a ; a+ b ; [b-c]a* !.v c ; >S ; b x d ; EOF .end\n"
+                    "M! - ; a+ &b a ; a+ b ; [b-c]a* !.v c ; >S ; b x d ; EOF .end a\n"
                     "S! bE? .v .begin s ; a .w a ; c .end e ; E .u ; >T ; \"\" &C .end\n"
-                    "T  C .begin ; a a ; c .end ; EOF e .end";
+                    "T  C &>X .begin ; a a ; c .end ; EOF e .end\n"
+                    "X  - ; [a-c]+ .v ; >S ; z .end .end ; C .end";
   uint32_t seed = 3;
   Compiled c = _compile(src);
   FILE* out = fopen(BUILD_DIR "/generated_vpa.c", "w");
@@ -409,6 +538,9 @@ int main(void) {
   RUN(test_actions);
   RUN(test_errors);
   RUN(test_lookahead);
+  RUN(test_trials);
+  RUN(test_end_of_main);
+  RUN(test_hook_state);
   RUN(test_effects);
   RUN(test_random_grammars);
   RUN(test_write_c);

@@ -88,14 +88,15 @@ Token text is quoted; ASCII control bytes (`0x00`-`0x1f` and `0x7f`) are printed
 
 `scripts/test_examples` iterates every directory under `test/examples/`.
 
-For each directory, except grammars that are still `[[peg]]`:
+For each directory:
 
 1. Run `nest c grammar.nest -p <name>` (prefix = directory name).
 2. Compile `<name>.h` as C with `$CC` (default `cc`).
 3. For each `*.input` file, run the binary with the file name as `argv[1]`.
 4. Diff combined output against the matching `*.expected` file.
 5. For success cases (expected output has no errors before the first `------`), validate that parse-tree token leaves are exactly the tokenizer output tokens (after `%ignore` suppression), in the same order and with no missing or extra tokens.
-6. Report pass/fail per case; exit non-zero if anything failed.
+6. Run `nest p` on the same input: same errors on stderr, same tree on stdout.
+7. Report pass/fail per case; exit non-zero if anything failed.
 
 Temp build artifacts go in a scratch directory and are cleaned up.
 

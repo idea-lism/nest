@@ -1,0 +1,8 @@
+class A(private val b: Int = 1) : B(b), C by c {
+  var d: Int
+    get() = 1
+    private set
+  val e by lazy { 2 }
+  /* a /* nested */ comment */
+  enum class F { G, H { val i = "$b ${b + 1}" }; val j = 3 }
+}

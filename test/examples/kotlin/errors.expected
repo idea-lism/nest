@@ -1,0 +1,18 @@
+2:11: [initializer]: ends too early
+2:11: token error
+3:11: [fun_params]: syntax error at @identifier
+------
+  @identifier "A"
+    @sep "\x0a  "
+      @identifier "b"
+    @sep "\x0a  "
+      @identifier "c"
+        @identifier "d"
+        @identifier "Int"
+        @integer_literal "1"
+    @sep "\x0a  "
+      @identifier "e"
+        @integer_literal "2"
+    @sep "\x0a"
+@sep "\x0a"
+------

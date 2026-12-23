@@ -1,0 +1,81 @@
+------
+  @name "a"
+  @name "a"
+  @arrow "->"
+  @name "b"
+  @name "a"
+  @comma ","
+  @name "b"
+    @name "M"
+      @name "K"
+      @comma ", "
+      @name "L"
+        @name "L"
+          @name "L"
+            @name "L"
+              @name "L"
+                @name "L"
+                  @name "A"
+  @arrow "->"
+    @name "a"
+    @name "c"
+    @arrow "->"
+    @name "c"
+------
+main
+  value
+    block
+      value
+        @name
+  value
+    lambda
+      param
+        @name
+      @arrow
+      value
+        @name
+  value
+    lambda
+      param
+        @name
+      @comma
+      param
+        @name
+        type
+          @name
+          type_args
+            type_arg
+              @name
+            @comma
+            type_arg
+              @name
+              type_args
+                type_arg
+                  @name
+                  type_args
+                    type_arg
+                      @name
+                      type_args
+                        type_arg
+                          @name
+                          type_args
+                            type_arg
+                              @name
+                              type_args
+                                type_arg
+                                  @name
+                                  type_args
+                                    type_arg
+                                      @name
+      @arrow
+      value
+        block
+          value
+            @name
+      value
+        lambda
+          param
+            @name
+          @arrow
+          value
+            @name

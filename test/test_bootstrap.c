@@ -68,6 +68,8 @@ static void _generate(Generated* g, const char* text) {
   LOAD(lex_next);
   LOAD(lex_accept);
   LOAD(lex_holds);
+  LOAD(lex_retreat);
+  LOAD(lex_try);
   LOAD(lex_feed);
   LOAD(lex_begin);
   LOAD(lex_end);
@@ -203,10 +205,17 @@ static uint32_t _rand(uint32_t* seed, uint32_t n) {
 // The file with a piece removed, copied elsewhere, or replaced by something else.
 static void test_same_language(void) {
   static const char* pieces[] = {
-      "\n", " ",  "#",   "/",  "[",  "]",       "{",      "}",        "@{",        "\"",     "'",     "\\",     "-",
-      "=",  "|",  "*",   "+",  "?",  "<",       ">",      ":",        ": tag",     "&",      "!",     "@x",     ".h",
-      "x",  "ID", "EOF", "*m", "i/", "\\w",     "[\\d]",  "[a-b]",    "\\{41}",    "\\{ID}", "sorry", ".begin", ".end",
-      "é",  "\t", "(",   ")",  ".",  "%ignore", "[[ll]]", "[[ll]]\n", "[[vpa]]\n", "\\n",    "''",    "\"a\"",  "/a/",
+      "\n",     " ",        "#",         "/",        "[",
+      "]",      "{",        "}",         "@{",       "\"",
+      "'",      "\\",       "-",         "=",        "|",
+      "*",      "+",        "?",         "<",        ">",
+      ":",      ": tag",    "&",         "!",        "@x",
+      ".h",     "x",        "ID",        "EOF",      "*m",
+      "i/",     "\\w",      "[\\d]",     "[a-b]",    "\\{41}",
+      "\\{ID}", "sorry",    ".begin",    ".end",     "é",
+      "\t",     "(",        ")",         ".",        "%ignore",
+      "[[ll]]", "[[ll]]\n", "[[vpa]]\n", "\\n",      "''",
+      "\"a\"",  "/a/",      "true",      "%example", "\n%example 'a' .h = ",
   };
   Generated g;
   char* text = _read_bootstrap();

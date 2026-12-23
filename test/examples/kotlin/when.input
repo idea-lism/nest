@@ -1,0 +1,5 @@
+fun f(x: Any) = when (x) {
+  is A, !in b -> 1
+  is C if x.d -> if (e) 2
+  else -> 3
+}

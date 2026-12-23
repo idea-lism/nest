@@ -1,49 +1,74 @@
+# Objects, arrays and strings are scopes, so an edit only parses the ones around it again.
 [[vpa]]
 %ignore @space
 
-*keywords = @{
-  "true"
-  "false"
-  "null"
-}
-
 main = {
-  *keywords
-  /-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+\-]?[0-9]+)?/ @number
-  /\s+/ @space
-  /,/ @comma
-  /:/ @colon
-  /\[/ @lbracket
-  /\]/ @rbracket
-  /[{]/ @lbrace
-  /[}]/ @rbrace
-  str
+  *values
   EOF .end
 }
 
-str = /"/ .begin {
-  /"/ .end
-  /\\["\\\/bfnrt]/ @str_escape
-  /\\u\h\h\h\h/ @str_escape
-  /./ @str_char
+object = "{" .begin {
+  *values
+  *comma
+  *colon
+  "}" .end
 }
 
-[[peg]]
-main = value
-value = [
+array = "[" .begin {
+  *values
+  *comma
+  "]" .end
+}
+
+string = /"/ .begin {
+  /[^"\\\n]+/ @chars
+  /\\["\\\/bfnrt]/ @escape
+  /\\u\h\h\h\h/ @escape
+  /"/ .end
+}
+
+*values = {
+  *words
+  /-?(0|[1-9]\d*)(\.\d+)?([eE][+\-]?\d+)?/ @number
+  /\s+/ @space
   object
   array
-  str
-  @number
+  string
+}
+
+*words = @{
   "true"
   "false"
   "null"
+}
+
+*comma = @{
+  ","
+}
+
+*colon = @{
+  ":"
+}
+
+[[ll]]
+main = value
+
+value = [
+  object
+  array
+  string
+  @number
+  "true" : is_true
+  "false" : is_false
+  "null" : is_null
 ]
-object = @lbrace pair*<@comma> @rbrace
-pair = str @colon value
-array = @lbracket value*<@comma> @rbracket
-str = str_part*
-str_part = [
-  @str_char
-  @str_escape
+
+object = pair*<",">
+pair = string ":" value
+array = value*<",">
+string = string_part*
+
+string_part = [
+  @chars
+  @escape
 ]

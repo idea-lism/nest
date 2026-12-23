@@ -59,12 +59,20 @@ int32_t aut_dfa_nstates(Aut* a);
 
 ### Generated scanner
 
-`src/aut_gen.c`: a DFA → one MIR function ([codegen](codegen.md)), states and ranges as branches.
+`src/aut_gen.c`: DFAs → one MIR function ([codegen](codegen.md)), states and ranges as branches.
+
+Scopes have many lines in common, so all DFAs of a grammar are merged and minimized again: equal states are shared.
+A state that differs from another one in a few ranges only tests those, then it jumps to the branches of the other.
 
 ```c
-// int64_t name(int64_t lexer): the action of the longest match, 0 = none.
-// Conditional actions are checked after the match, so the result is final.
-MIR_item_t aut_gen(MIR_context_t ctx, Aut* a, const char* name);
+typedef struct {
+  Aut* aut;                  // optimized
+  const int32_t* action_ids; // what its action ids stand for, [0] = 0. NULL = they are fine.
+} AutInput;
+
+// int64_t name(int64_t lexer, int64_t input): scan with inputs[input]. The action of the longest match, 0 = none.
+// Conditional actions are checked after the match, so the result is final. If all fail, those of the empty match are next.
+MIR_item_t aut_gen(MIR_context_t ctx, const AutInput* inputs, size_t input_size, const char* name);
 ```
 
 It calls the runtime:
@@ -73,6 +81,7 @@ It calls the runtime:
 int64_t lex_next(int64_t lexer);                     // next codepoint, negative at the end of input
 void lex_accept(int64_t lexer);                      // the match ends here
 int64_t lex_holds(int64_t lexer, int64_t action_id); // the lookahead of a conditional action
+int64_t lex_retreat(int64_t lexer);                  // make the match empty, 0 if it already is
 ```
 
 It never reads a codepoint it doesn't need.

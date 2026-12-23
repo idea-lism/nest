@@ -1,64 +1,89 @@
+# C-like integer arithmetic with if, else and while
 [[vpa]]
 %ignore @space
+
 main = {
-  /if/ @kw_if
-  /else/ @kw_else
-  /while/ @kw_while
-  /[a-zA-Z_]\w*/ @ident
+  *code
+  EOF .end
+}
+
+block = "{" .begin {
+  *code
+  "}" .end
+}
+
+*code = {
+  *literals
+  /[a-zA-Z_]\w*/ @name
   /\d+/ @number
   /\s+/ @space
-  /\+/ @plus
-  /-/ @minus
-  /\*/ @star
-  /\// @slash
-  /=/ @assign
-  /;/ @semi
-  /\(/ @lparen
-  /\)/ @rparen
-  /[{]/ @lbrace
-  /[}]/ @rbrace
-  /==/ @eq
-  /!=/ @ne
-  /</ @lt
-  />/ @gt
-  /<=/ @le
-  />=/ @ge
+  block
 }
-[[peg]]
+
+*literals = @{
+  "if"
+  "else"
+  "while"
+  "="
+  ";"
+  "("
+  ")"
+  "+"
+  "-"
+  "*"
+  "/"
+  "%"
+  "=="
+  "!="
+  "<"
+  ">"
+  "<="
+  ">="
+}
+
+[[ll]]
 main = stmt*
+block = stmt*
+
 stmt = [
-  if_stmt
-  while_stmt
-  assign_stmt
+  "if" condition block else_block? : if_stmt
+  "while" condition block : while_stmt
+  @name "=" expr ";" : assign
 ]
-if_stmt = @kw_if @lparen expr @rparen block else_block?
-else_block = @kw_else block
-while_stmt = @kw_while @lparen expr @rparen block
-block = @lbrace stmt* @rbrace
-assign_stmt = @ident @assign expr @semi
-expr = cmp
-cmp = arith cmp_tail?
-cmp_tail = cmpop arith
-cmpop = [
-  @eq
-  @ne
-  @lt
-  @gt
-  @le
-  @ge
+
+condition = "(" expr ")"
+else_block = "else" block
+
+expr = sum compare?
+compare = compare_op sum
+
+compare_op = [
+  "==" : eq
+  "!=" : ne
+  "<" : lt
+  ">" : gt
+  "<=" : le
+  ">=" : ge
 ]
-arith = term+<addop>
-addop = [
-  @plus
-  @minus
+
+sum = product+<sum_op>
+
+sum_op = [
+  "+" : add
+  "-" : sub
 ]
-term = factor+<mulop>
-mulop = [
-  @star
-  @slash
+
+product = factor+<product_op>
+
+product_op = [
+  "*" : mul
+  "/" : div
+  "%" : rem
 ]
+
 factor = [
   @number
-  @ident
-  @lparen expr @rparen
+  @name
+  "-" factor : negative
+  "(" expr ")" : group
 ]

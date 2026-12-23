@@ -1,0 +1,11 @@
+1:11: [main]: syntax error at @lit.;
+------
+@lit.var "var"
+@name "a"
+@lit.: ":"
+@name "int"
+@lit.; ";"
+@name "x"
+@name "y"
+@lit.; ";"
+------

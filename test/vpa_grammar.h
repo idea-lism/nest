@@ -14,7 +14,7 @@
 // "%.w=a|.end\n%ignore x\nM! - ; a+[b-c]? &b a .v ; >S ; EOF .end\nS! ( .begin ; ) .end"
 //
 // One scope per line: name, `!` = has a parser, leader (`-` = none), lines. `>S` calls a scope, `""` is empty.
-// Then maybe a lookahead, then actions: a-z are tokens. The ids are those of ll_grammar.h.
+// Then maybe a lookahead, `&>X` tries scope X, then actions: a-z are tokens. The ids are those of ll_grammar.h.
 // In patterns, E is a 2-byte codepoint, C a 3-byte one, `ab|c` an alternative (not for the reference lexer).
 
 typedef struct {
@@ -33,6 +33,7 @@ typedef struct {
   Pattern pattern;
   char lookahead; // &, ! or 0
   int32_t lookahead_hook;
+  int32_t lookahead_scope_id;
   Pattern lookahead_pattern;
   int32_t call_scope_id;
   int32_t units[8];
@@ -112,6 +113,8 @@ static Line _read_line(char* src) {
     line.lookahead = *word++;
     if (*word == '.') {
       line.lookahead_hook = -_read_unit_id(word);
+    } else if (*word == '>') {
+      line.lookahead_scope_id = word[1] - 'A' + 27;
     } else {
       line.lookahead_pattern = _pattern(word);
     }
@@ -193,7 +196,9 @@ static VpaUnit _vpa_unit(Line* line) {
   if (line->lookahead) {
     unit.lookahead.kind = line->lookahead == '&' ? VPA_LOOKAHEAD_POSITIVE : VPA_LOOKAHEAD_NEGATIVE;
     unit.lookahead.hook_id = line->lookahead_hook;
-    unit.lookahead.re = line->lookahead_hook ? NULL : _pattern_ir(&line->lookahead_pattern);
+    unit.lookahead.scope_id = line->lookahead_scope_id;
+    bool is_re = !line->lookahead_hook && !line->lookahead_scope_id;
+    unit.lookahead.re = is_re ? _pattern_ir(&line->lookahead_pattern) : NULL;
   }
   return unit;
 }
@@ -267,6 +272,8 @@ static LexCode _jit(MIR_context_t ctx, VpaGenInput* input) {
   MIR_load_external(ctx, "lex_next", (void*)lex_next);
   MIR_load_external(ctx, "lex_accept", (void*)lex_accept);
   MIR_load_external(ctx, "lex_holds", (void*)lex_holds);
+  MIR_load_external(ctx, "lex_retreat", (void*)lex_retreat);
+  MIR_load_external(ctx, "lex_try", (void*)lex_try);
   MIR_load_external(ctx, "lex_feed", (void*)lex_feed);
   MIR_load_external(ctx, "lex_begin", (void*)lex_begin);
   MIR_load_external(ctx, "lex_end", (void*)lex_end);
@@ -300,24 +307,31 @@ static char* _random_pattern(uint32_t* seed, char* p) {
 }
 
 static char* _random_lookahead(uint32_t* seed, char* p) {
-  uint32_t kind = _rand(seed, 8);
+  uint32_t kind = _rand(seed, 9);
   if (kind < 2) {
     *p++ = ' ';
     *p++ = "&!"[kind];
     return _random_pattern(seed, p);
   }
-  return p + sprintf(p, "%s", kind == 2 ? " &.v" : kind == 3 ? " !.v" : "");
+  const char* others[] = {" &.v", " !.v", " &>X", " !>X"};
+  return p + sprintf(p, "%s", kind < 6 ? others[kind - 2] : "");
 }
 
 [[maybe_unused]] static void _random_scopes(uint32_t* seed, char* p) {
   const char* units[] = {"", " a", " b c", " x d", " .v", " .w a", " .fail", " a .fail b"};
   p += sprintf(p, "%%ignore x\n%%.w=e|.fail\n%%.u=f|.end\n");
-  for (int32_t i = 0; i < 3; i++) {
+  for (int32_t i = 0; i < 4; i++) {
+    bool is_trial = i == 3;
     if (i == 0) {
       p += sprintf(p, "M! - ");
+    } else if (is_trial) {
+      p += sprintf(p, "X  - ; ");
+      p = _random_pattern(seed, p);
+      p += sprintf(p, " .end%s ", _rand(seed, 2) ? "" : " a .v .end");
     } else {
       p += sprintf(p, "%c%c ", "MST"[i], " !"[_rand(seed, 2)]);
       p = _random_pattern(seed, p);
+      p = _random_lookahead(seed, p);
       p += sprintf(p, "%s .begin%s ", _rand(seed, 3) ? "" : " .v", _rand(seed, 3) ? "" : " s");
       p += sprintf(p, "; ");
       p = _random_pattern(seed, p);
@@ -333,7 +347,7 @@ static char* _random_lookahead(uint32_t* seed, char* p) {
     p += sprintf(p, "%s", (const char*[]){"", "; >S ", "; >T ", "; >S ; >T "}[_rand(seed, 4)]);
     if (_rand(seed, 3) == 0) {
       p += sprintf(p, "; \"\"");
-      p = _random_lookahead(seed, p);
+      p = is_trial ? p : _random_lookahead(seed, p); // or it could start itself forever
       p += sprintf(p, "%s ", i && _rand(seed, 2) ? " .end" : " .fail");
     }
     p += sprintf(p, "%s", (const char*[]){"", "; EOF .end ", "; EOF e .end ", "; EOF e .fail "}[_rand(seed, 4)]);

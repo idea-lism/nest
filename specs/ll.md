@@ -29,7 +29,7 @@ typedef LlUnit* LlUnits;
 
 typedef struct LlBranch {
   LlUnits units;
-  int32_t tag_id;
+  int32_t tag_id; // 0 = none: it holds branches with a common prefix
   int32_t source_line;
   int32_t source_col;
 } LlBranch;

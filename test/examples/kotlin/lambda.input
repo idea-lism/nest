@@ -1,0 +1,4 @@
+val a = { x: A<B<C<D<E<F<G<(H) -> I>>>>>>> -> x }
+val b = { val f: (A) -> B = g }
+val c = p<A<B<C<D<E<F<G>>>>>>>(1) { -> 2 }
+val d = { (k, v), [l] -> k < v }

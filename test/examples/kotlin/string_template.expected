@@ -1,99 +1,91 @@
 ------
-@fun "fun"
-@identifier "main"
-  @lparen "("
-  @rparen ")"
-  @lcurl "{"
-  @val "val"
-  @identifier "s"
-  @assignment "="
-    @quote_open """
-    @line_str_text "a "
-    @line_str_ref "$foo"
-    @line_str_text " b"
-    @quote_close """
-  @val "val"
-  @identifier "t"
-  @assignment "="
-    @quote_open """
-    @line_str_text "raw "
-    @line_str_ref "$bar"
-    @line_str_text " text"
-    @quote_close """
-  @nl "\x0a"
-  @rcurl "}"
-@nl "\x0a"
+  @identifier "main"
+      @identifier "s"
+          @string_text "a "
+          @string_ref "$foo"
+          @string_text " b"
+    @sep "\x0a  "
+      @identifier "t"
+          @string_text "raw "
+          @string_ref "$bar"
+          @string_text " text"
+    @sep "\x0a"
+@sep "\x0a"
 ------
 main
-  file
-    file_rest
-      nl_star
-      top_decl
-        declaration
-          fun_decl
-            @fun
-            simple_id
-              @identifier
-            value_params
-              parens
-                @lparen
-                @rparen
-            fun_body
-              block
-                @lcurl
-                block_content
-                  statement_content
-                    block_item
-                      statement
-                        declaration
-                          prop_decl
-                            val_var
-                              @val
-                            simple_id
-                              @identifier
-                            prop_init
-                              op_assignment
-                                @assignment
-                              expr
-                                postfix_expr
-                                  primary_expr
-                                    line_string
-                                      @quote_open
-                                      line_part
-                                        @line_str_text
-                                      line_part
-                                        @line_str_ref
-                                      line_part
-                                        @line_str_text
-                                      @quote_close
-                    block_item
-                      statement
-                        declaration
-                          prop_decl
-                            val_var
-                              @val
-                            simple_id
-                              @identifier
-                            prop_init
-                              op_assignment
-                                @assignment
-                              expr
-                                postfix_expr
-                                  primary_expr
-                                    line_string
-                                      @quote_open
-                                      line_part
-                                        @line_str_text
-                                      line_part
-                                        @line_str_ref
-                                      line_part
-                                        @line_str_text
-                                      @quote_close
-                    block_item
-                      nl
-                        @nl
-                @rcurl
-      top_decl
-        nl
-          @nl
-      nl_star
+  top_level
+    declaration
+      fun_decl
+        receiver_and_name
+          name_unit
+            @identifier
+        fun_params
+          params
+        body
+          fun_body
+            statement
+              property
+                receiver_and_name
+                  name_unit
+                    @identifier
+                property_value
+                  initializer
+                    annotated_expression
+                      expression
+                        conjunction
+                          equality
+                            comparison
+                              infix_operation
+                                elvis_expression
+                                  infix_call
+                                    range_expression
+                                      additive
+                                        multiplicative
+                                          as_expression
+                                            unary
+                                              postfix
+                                                primary
+                                                  string
+                                                    line_string
+                                                      string_part
+                                                        @string_text
+                                                      string_part
+                                                        @string_ref
+                                                      string_part
+                                                        @string_text
+            next_statement
+              @sep
+              statement
+                property
+                  receiver_and_name
+                    name_unit
+                      @identifier
+                  property_value
+                    initializer
+                      annotated_expression
+                        expression
+                          conjunction
+                            equality
+                              comparison
+                                infix_operation
+                                  elvis_expression
+                                    infix_call
+                                      range_expression
+                                        additive
+                                          multiplicative
+                                            as_expression
+                                              unary
+                                                postfix
+                                                  primary
+                                                    string
+                                                      line_string
+                                                        string_part
+                                                          @string_text
+                                                        string_part
+                                                          @string_ref
+                                                        string_part
+                                                          @string_text
+            next_statement
+              @sep
+  next_top_level
+    @sep

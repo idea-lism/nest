@@ -1,0 +1,9 @@
+val a = b < c
+val d = b<c>(e)
+val f = if (x) if (y) 1 else 2 else 3
+val g = if (x) h
+else i
+fun j() = k to
+  l
+fun m(data: T) = data as? T ?: return
+val n = { o, p -> o }

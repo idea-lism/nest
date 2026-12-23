@@ -1,31 +1,45 @@
+# The language of calc.peg: one expression per line
 [[vpa]]
 %ignore @space
 
 main = {
+  *operators
   /[0-9]+/ @number
-  /\+/ @plus
-  /-/ @minus
-  /\*/ @star
-  /\// @slash
-  /\(/ @lparen
-  /\)/ @rparen
-  /\s+/ @space
+  /[ \t]+/ @space
+  /\n/ @nl
   EOF .end
 }
 
-[[peg]]
-main = expr
-expr = term+<addop>
-addop = [
-  @plus
-  @minus
+*operators = @{
+  "+"
+  "-"
+  "*"
+  "/"
+  "("
+  ")"
+}
+
+[[ll]]
+main = expr? next_line*
+next_line = @nl expr?
+
+expr = term+<add_op>
+
+add_op = [
+  "+" : add
+  "-" : sub
 ]
-term = factor+<mulop>
-mulop = [
-  @star
-  @slash
+
+term = factor+<mul_op>
+
+mul_op = [
+  "*" : mul
+  "/" : div
 ]
+
 factor = [
   @number
-  @lparen expr @rparen
+  "(" expr ")" : group
+  "+" factor : positive
+  "-" factor : negative
 ]

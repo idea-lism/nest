@@ -33,14 +33,15 @@ typedef enum {
 
 typedef struct {
   VpaLookaheadKind kind;
-  ReIr re;         // regexp predicate, NULL if hook_id is set
-  int32_t hook_id; // user hook predicate, 0 = none
+  ReIr re;          // regexp predicate, or one of:
+  int32_t hook_id;  // user hook predicate
+  int32_t scope_id; // trial run
 } VpaLookahead;
 
 typedef struct {
   VpaUnitKind kind;
   ReIr re;             // kind = VPA_RE
-  VpaLookahead lookahead; // kind = VPA_RE; always NONE on a scope leader
+  VpaLookahead lookahead; // kind = VPA_RE
   bool binary_mode;    // 'b' mode
   int32_t call_scope_id;
   char* macro_name;    // kind = VPA_MACRO_REF, before post_process
@@ -54,7 +55,7 @@ typedef VpaUnit* VpaUnits;
 typedef struct {
   int32_t scope_id;     // stable id used by the runtime
   char* name;           // owned
-  VpaUnit leader;       // every scope except main has one
+  VpaUnit leader;       // none: main, and scopes for trial runs
   VpaUnits children;    // body lines: regexp + actions, or scope call
   bool is_macro;        // removed by pp_inline_macros
   bool has_parser;      // same-name LL(1) rule exists, sorry included
@@ -81,7 +82,7 @@ typedef struct {
 ```
 
 Preprocess once into an action table. The table is indexed by action id;
-entry 0 is the empty action.
+entry 0 is the empty action. Equal actions share an id, also those of different scopes.
 
 ```c
 typedef struct {
@@ -101,6 +102,7 @@ Units run in order.
 - `id > 0` feeds the term to the active parser; ignored tokens are dropped
   before feeding.
 - `id < 0` runs hook `-id`.
+- Once `main` has ended, the rest of the action does not run.
 - Builtins: `.begin` pushes a scope, `.end` pops and completes it, `.fail`
   raises a lexer error and skips the rest of the units.
 - A user hook with `%effect` returns a bitset of its declared effects. Selected
@@ -116,7 +118,7 @@ Units run in order.
 
 ## Lookahead
 
-A regexp line in a scope body may carry one lookahead, before its actions:
+A regexp line in a scope body, or a leader, may carry one lookahead, before its actions:
 
 ```nest
 "if" !/\w/ @kw_if
@@ -127,13 +129,51 @@ ID @id
 
 - Atomic predicate: checked once, after the greedy match. It never shortens the
   match: `/\d+/ !/[a-z]/` on `12a` rejects `12` and does not retry `1`.
+- If it fails for every line of the longest match, the empty line of the scope is next, as for any text no line matches.
 - A regexp predicate tests the input after the match, zero width.
 - A hook predicate holds if the hook returns non-zero for the matched range. It
   may run for actions that lose, so it must not have side effects.
 
+## Trial runs
+
+A regexp lookahead can't follow brackets to any depth. So a lookahead may also name a scope: lex on with it, feed
+nothing, and keep only the answer.
+
+```nest
+lambda = /{\s*/ &lambda_head .begin { ... }
+block = /{\s*/ .begin { ... }
+
+lambda_head = {
+  ID
+  type_head
+  /\s*,\s*/
+  /\s*->/ .end
+}
+```
+
+- The trial begins behind the match, in the body of the named scope. That scope has no leader and can't be called.
+- Yes: the trial scope ends. The rest of that action does not run, as at the end of `main`.
+- No: any lexer error, in inner scopes too: no match, `.fail`, an end of input that is not accepted.
+- `&` holds on yes, `!` on no. The rest is as for other lookaheads: checked once, never shortens the match.
+- Terms are dropped, so a trial can call scopes that normal lexing uses too. Their parsers don't run.
+- Hooks run, since they may decide where a scope ends. `load` then restores the state that `save` gave before the trial.
+
+The lookahead of a leader is checked in the calling scope, like that of a line, and counts for its limit of 64. If it
+fails, the next line with the same match is tried: above, `block`.
+
+A trial may start others. If it can start itself again, n nested ones may take 2^n scans, and n levels of the C stack,
+which thousands overflow: `nest` warns about it. If it would do so before reading anything, it never ends: an error
+([post process](post_process.md)).
+
+`int64_t lex_try(int64_t lexer, int64_t scope_id)` is called by `lex_look`, 1 = yes. It runs on the same scope stack as
+`lex_run`, and is over when that is back at its height.
+
+Everything a trial reads counts as read by the calling scope, so an edit there runs the trial again ([tree](tree.md)).
+A trial never adds or reuses pieces.
+
 ## Scopes and leader inlining
 
-`main` is the entry and has no leader. Every other scope has a leader regexp;
+`main` is the entry and has no leader, like the scopes for trial runs. Every other scope has a leader regexp;
 once it matches, the scope body is the union of its lines.
 
 A scope call in a body inlines the callee's leader regexp. If that leader
@@ -168,7 +208,7 @@ controls whether `.begin` also attaches a new LL(1) parser instance.
 
 ## Output contract
 
-Each scope yields one DFA and an EOF action id; actions with a lookahead are
+Each scope yields one DFA (they are merged, see [aut](aut.md)) and an EOF action id; actions with a lookahead are
 conditional in [aut](aut.md). Term ids are the `action_unit_id` contract;
 `TOK_*` / `HOOK_*` constants belong to codegen, not VPA.
 
@@ -187,7 +227,7 @@ VpaFuncs vpa_gen(MIR_context_t ctx, VpaGenInput* input);
 
 ## Runtime
 
-`src/lexer.c` drives them, and the parser. All state is in one struct: no recursion, no globals.
+`src/lexer.c` drives them, and the parser. All state is in one struct: no globals, and only trial runs inside trial runs recurse.
 
 ```c
 typedef struct {
@@ -238,5 +278,7 @@ Parse errors: [ll](ll.md).
 - `%effect` results: 0, one bit, several bits, an undeclared bit.
 - Lookahead: regexp and hook, `&` and `!`, at end of input, fallback to the next
   action on the same state.
+- Trial runs: yes and no at each kind of end, at any depth; `.end .end`; hook state after a trial; a trial inside a
+  trial; nothing in the feed trace; random edits inside the text a trial has read.
 - Feed trace `(scope, term)` for scopes with and without parsers; no token-tree
   assertion.

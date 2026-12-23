@@ -1,6 +1,7 @@
 #include "../src/darray.h"
 #include "../src/post_process.h"
 #include "../src/ustr.h"
+#include "ll_grammar.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -134,6 +135,143 @@ static void test_tags(void) {
   EXPECT_ALL(cases);
 }
 
+// "@a [ @b :x | :y ]"
+static void _show_units(ParseState* ps, LlUnits units, char* out) {
+  for (size_t i = 0; i < darray_size(units); i++) {
+    LlUnit* unit = &units[i];
+    if (!unit->branches) {
+      const char* name =
+          unit->symbol < 0 ? ps->ll_rules[-unit->symbol - 1].name : symtab_get(&ps->vpa.tokens, unit->symbol);
+      sprintf(out + strlen(out), "%s%s ", name, (const char*[]){"", "?", "*", "+"}[unit->multiplier]);
+      continue;
+    }
+    strcat(out, "[ ");
+    for (size_t j = 0; j < darray_size(unit->branches); j++) {
+      LlBranch* branch = &unit->branches[j];
+      strcat(out, j ? "| " : "");
+      _show_units(ps, branch->units, out);
+      if (branch->tag_id) {
+        sprintf(out + strlen(out), ":%s ", symtab_get(&ps->tags, branch->tag_id));
+      }
+    }
+    strcat(out, "] ");
+  }
+}
+
+static void test_prefixes(void) {
+  static const struct {
+    const char* branches;
+    const char* expected;
+  } shapes[] = {
+      {"@a @b : x\n  @a @c : y", "[ a [ b :x | c :y ] ] "},
+      {"@a @b : x\n  @a : y\n  @c", "[ a [ b :x | :y ] | c :c ] "},
+      {"@a @b : x\n  @c\n  @a : y", "[ a b :x | c :c | a :y ] "}, // no neighbours
+      {"@a @b? @a : x\n  @a @b? @b : y\n  @a @c : z\n  @b", "[ a [ b? [ a :x | b :y ] | c :z ] | b :b ] "}, // twice
+      {"@a* @b : x\n  @a* @c : y", "[ a* [ b :x | c :y ] ] "},
+      {"@a+<@b> @c : x\n  @a+<@b> : y", "[ a+ [ c :x | :y ] ] "},
+      {"@a+<@b> @c : x\n  @a+<@c> : y", "[ a+ c :x | a+ :y ] "},
+      {"r @b : x\n  r @c : y\n  : none", "[ r [ b :x | c :y ] | :none ] "},
+      {"@a @c\n  @b @c", "[ a c :a | b c :b ] "}, // the same end is no prefix
+  };
+  for (size_t i = 0; i < sizeof(shapes) / sizeof(shapes[0]); i++) {
+    char src[512];
+    snprintf(src, sizeof(src), VPA ABC "main = p r @a @b @c\nr = @a\np = [\n  %s\n]\n", shapes[i].branches);
+    ParseState ps;
+    char* s = ustr_new(strlen(src), src);
+    assert(parse_nest(&ps, s) && pp_auto_tag_branches(&ps));
+    ustr_del(s);
+    pp_extract_prefixes(&ps);
+    char shape[256] = "";
+    _show_units(&ps, ps.ll_rules[2].units, shape);
+    if (strcmp(shape, shapes[i].expected) != 0) {
+      printf("\n%s\nexpected %s\nactual   %s\n", src, shapes[i].expected, shape);
+      exit(1);
+    }
+    parse_state_free(&ps);
+  }
+
+  static const Case cases[] = {
+      {VPA ABC "main = [\n  @c\n  @a @b : x\n  @a @c : y\n]", NULL},
+      {VPA ABC "main = [\n  @c\n  @a @b\n  @a @c\n]", "15:3: tag a is already used in rule main, add another tag"},
+      // the first branch always wins
+      {VPA ABC "main = [\n  @c\n  @a : x\n  @a @b : y\n]",
+       "14:3: rule main: a branch that can be empty must be the last one"},
+      {VPA ABC "main = [\n  @c\n  @a @b : x\n  @a @b : y\n]",
+       "14:3: rule main: a branch that can be empty must be the last one"},
+      {VPA ABC "main = [\n  @a @b : x\n  @c\n  @a @c : y\n]", "12:8: rule main: @a can go two ways here"},
+      {VPA ABC "main = [\n  @a @b : x\n  @c?\n  @a @c : y\n]",
+       "12:8: rule main: a branch that can be empty must be the last one"},
+      // different units that begin with the same token
+      {VPA ABC "main = [\n  @a? @b : x\n  @a @c : y\n]", "12:8: rule main: @a can go two ways here"},
+      {VPA ABC "main = [\n  r @b\n  @a @c\n]\nr = @a", "12:8: rule main: @a can go two ways here"},
+  };
+  EXPECT_ALL(cases);
+}
+
+static bool _has_shared_prefix(LlUnits units) {
+  for (size_t i = 0; i < darray_size(units); i++) {
+    LlBranches branches = units[i].branches;
+    for (size_t j = 0; j < darray_size(branches); j++) {
+      LlUnits a = branches[j].units;
+      LlUnits b = j ? branches[j - 1].units : NULL;
+      if (darray_size(a) && darray_size(b) && a->symbol && a->symbol == b->symbol && a->multiplier == b->multiplier &&
+          a->separator == b->separator) {
+        return true;
+      }
+      if (_has_shared_prefix(branches[j].units)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+// Whatever becomes LL(1) this way still matches the same inputs, to the same end.
+static void test_random_prefixes(void) {
+  uint32_t seed = 3;
+  int32_t accepted = 0;
+  int32_t matches = 0;
+  for (int32_t round = 0; round < 80000; round++) {
+    char src[256] = "M!=[";
+    char* p = src + strlen(src);
+    for (uint32_t branch = 2 + _rand(&seed, 3); branch; branch--) {
+      for (uint32_t size = _rand(&seed, 5); size; size--) {
+        p += sprintf(p, "%s", (const char*[]){"a", "a", "b", "c", "A", "b?", "c*", "a+<b>"}[_rand(&seed, 8)]);
+      }
+      *p++ = branch > 1 ? '|' : ']';
+    }
+    strcpy(p, "d?;A=bc?");
+    LlRules original = _read(src);
+    ParseState ps = {.ll_rules = _read(src)};
+    bool has_prefix = _has_shared_prefix(original[0].units);
+    pp_extract_prefixes(&ps);
+    assert(!_has_shared_prefix(ps.ll_rules[0].units));
+    LlError error = {0};
+    LlTable* table = ll_compile(ps.ll_rules, &error);
+    if (table && has_prefix) {
+      accepted++;
+      for (int32_t code = 0; code < 4096; code++) { // every input of 6 tokens out of 4
+        int32_t input[7] = {0};
+        for (int32_t i = 0; i < 6; i++) {
+          input[i] = 1 + (code >> 2 * i & 3);
+        }
+        int32_t end = _peg_units(original, original[0].units, input, 0);
+        if (end != _peg_units(ps.ll_rules, ps.ll_rules[0].units, input, 0)) {
+          printf("\n%s differs on %d %d %d %d %d %d\n", src, input[0], input[1], input[2], input[3], input[4],
+                 input[5]);
+          exit(1);
+        }
+        matches += end > 0;
+      }
+    }
+    ll_table_del(table);
+    _del_rules(original);
+    _del_rules(ps.ll_rules);
+  }
+  printf("(%d grammars, %d matches) ", accepted, matches);
+  assert(accepted > 500 && matches > 100000);
+}
+
 static void test_ll_rules(void) {
   static const Case cases[] = {
       {VPA ABC "x = @a @b @c", "12:1: there is no rule main"},
@@ -208,6 +346,8 @@ static void test_empty_leaders(void) {
 
 #define MAIN "[[vpa]]\nmain = {\n  s\n  EOF .end\n}\n" // s starts at line 6
 
+#define TRY "[[vpa]]\nmain = {\n  s\n  EOF .end\n}\ns = '(' &t .begin {\n  ')' .end\n}\n" // t starts at line 9
+
 static void test_scopes(void) {
   static const Case cases[] = {
       {"[[vpa]]\ns = 'a' .begin {\n  'b' .end\n}\n[[ll]]\nmain = s\ns = sorry", "1:1: there is no scope main"},
@@ -217,7 +357,7 @@ static void test_scopes(void) {
        "4:3: this line can match nothing, so it needs .end or .fail"},
       {"[[vpa]]\nmain = 'x' .begin {\n  s\n  EOF .end\n}\ns = '(' .begin {\n  ')' .end\n}" S_LL,
        "2:1: scope main begins with the input, nothing can stand in front of its {"},
-      {MAIN "s = '(' .begin {\n  ')' .end\n  main\n}" S_LL, "8:3: scope main can't be called"},
+      {MAIN "s = '(' .begin {\n  ')' .end\n  main\n}" S_LL, "8:3: scope main can't be called, it has no leader"},
       {MAIN "s = '(' .begin {\n  ')' .end\n}\ns = '[' .begin {\n  ']' .end\n}" S_LL, "9:1: scope s is already defined"},
       {MAIN "s = '(' .begin {\n  ')' .end\n}\nt = '[' .begin {\n  ']' .end\n}" S_LL,
        "9:1: scope t is not reachable from main"},
@@ -243,18 +383,64 @@ static void test_scopes(void) {
        "8:3: scope s has more than one line that can match nothing"},
       {MAIN "s = '(' .begin {\n  '' .end\n  *m\n}\n*m = {\n  '' .end\n}" S_LL,
        "11:3: scope s has more than one line that can match nothing"},
+      // trials
+      {TRY "t = {\n  ')' .end\n}" S_LL, NULL},
+      {TRY "t = {\n  ')' .end\n  t\n}" S_LL, "11:3: scope t can't be called, it has no leader"},
+      {TRY "t = {\n  ')'\n}" S_LL, "9:1: scope t has no .end"},
+      {TRY "t = '(' .begin {\n  ')' .end\n}" S_LL, "6:5: a lookahead can't try scope t, only one without a leader"},
+      {MAIN "s = '(' .begin {\n  ')' !main .end\n}" S_LL,
+       "7:3: a lookahead can't try scope main, only one without a leader"},
+      {MAIN "s = '(' .begin {\n  ')' .end\n}\nt = {\n  ')' .end\n}" S_LL, "9:1: scope t is not reachable from main"},
+      {TRY "t = {\n  u\n  ')' .end\n}\nu = 'u' .begin {\n  'u' .end\n}" S_LL, NULL},
+      {TRY "t = {\n  ')' .end\n}\n[[ll]]\nmain = s t\ns = sorry\nt = sorry",
+       "15:1: scope t is only tried, so it has no tokens for a rule"},
+      // only a trial that reads something first may start itself
+      {TRY "t = {\n  ')' &t .end\n  '' .end\n}" S_LL, NULL},
+      {TRY "t = {\n  '' &t .end\n}" S_LL, "9:1: the trial of scope t starts itself again before it reads anything"},
+      {TRY "t = {\n  '' &u .end\n}\nu = {\n  /x*/ !t .fail\n  ')' .end\n}" S_LL,
+       "9:1: the trial of scope t starts itself again before it reads anything"},
+      {TRY "t = {\n  '' &u .end\n}\nu = {\n  '' .end\n}" S_LL, NULL},
   };
   EXPECT_ALL(cases);
 
   for (int32_t size = 64; size <= 65; size++) {
     char src[4096];
-    size_t at = (size_t)sprintf(src, MAIN "s = '(' .begin {\n  ')' .end\n");
-    for (int32_t i = 0; i < size; i++) {
+    size_t at = (size_t)sprintf(src, MAIN "s = '(' &'x' .begin {\n  ')' .end\n  s\n");
+    for (int32_t i = 1; i < size; i++) { // the call counts too
       at += (size_t)sprintf(src + at, i % 2 ? "  'a' !'b'\n  'c'\n" : "  'a' &.h\n  'd'\n");
     }
     sprintf(src + at, "}" S_LL);
-    Case limit = {src, size == 64 ? NULL : "136:3: scope s has more than 64 lines with a lookahead"};
+    Case limit = {src, size == 64 ? NULL : "135:3: scope s has more than 64 lines with a lookahead"};
     _expect_all(&limit, 1);
+  }
+}
+
+static void test_recursive_trials(void) {
+  static const struct {
+    const char* src;
+    bool is_recursive; // t
+  } cases[] = {
+      {TRY "t = {\n  ')' .end\n}" S_LL, false},
+      {TRY "t = {\n  '(' &u\n  ')' .end\n}\nu = {\n  ')' .end\n}" S_LL, false}, // two deep, not more
+      {TRY "t = {\n  '(' &t\n  ')' .end\n}" S_LL, true},
+      {TRY "t = {\n  s\n  ')' .end\n}" S_LL, true}, // by the leader of s
+      {TRY "t = {\n  '(' !u\n  ')' .end\n}\nu = {\n  s\n  ')' .end\n}" S_LL, true},
+      {TRY "t = {\n  u\n  ')' .end\n}\nu = 'u' .begin {\n  u\n  ')' .end\n}" S_LL, false}, // scopes may
+  };
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    ParseState ps;
+    char* src = ustr_new(strlen(cases[i].src), cases[i].src);
+    assert(parse_nest(&ps, src) && post_process(&ps));
+    for (size_t j = 0; j < darray_size(ps.vpa.scopes); j++) {
+      VpaScope* scope = &ps.vpa.scopes[j];
+      bool expected = cases[i].is_recursive && scope->name[0] == 't';
+      if (pp_is_recursive_trial(&ps, scope) != expected && scope->name[0] != 'u') {
+        printf("\n%s\nscope %s: expected %d\n", cases[i].src, scope->name, expected);
+        exit(1);
+      }
+    }
+    parse_state_free(&ps);
+    ustr_del(src);
   }
 }
 
@@ -320,16 +506,65 @@ static void test_match_scopes(void) {
   parse_state_free(&ps);
 }
 
+#define HOOKS                                                                                                          \
+  "[[vpa]]\n"                                                                                                          \
+  "main = {\n  *words\n  EOF .end\n}\n"                                                                                \
+  "*words = {\n  /a/ &.is_a @a\n  /b/ .pick\n  /c/ .note @c\n}\n"                                                      \
+  "%effect .pick = @x | @y | .fail\n"
+
+static void test_examples(void) {
+  // lines from 12 on
+#define SRC(examples) HOOKS examples "[[ll]]\nmain = item*\nitem = [\n  @a\n  @c\n  @x\n  @y\n]\n"
+  static const Case cases[] = {
+      {SRC("%example 'a' .is_a = true\n%example 'b' .pick = @y\n%example 'c' .pick = .fail | @x\n"), NULL},
+      {SRC("%example 'a' .pick = true\n"), "12:14: hook .pick has an %effect, so name its effects instead of true"},
+      {SRC("%example 'a' .note = true\n"), "12:14: true is for a hook behind & or !, .note is none"},
+      {SRC("%example 'a' .is_aa = true\n"), "12:14: true is for a hook behind & or !, .is_aa is none"},
+      {SRC("%example 'a' .pick = @y | @c\n"), "12:14: the %effect of .pick doesn't have all of these"},
+      {SRC("%example 'a' .is_a = @a\n"), "12:14: the %effect of .is_a doesn't have all of these"},
+      {SRC("%example 'a' .pick = @x\n%example 'b' .pick = @x\n%example 'a' .pick = @y\n"),
+       "14:14: hook .pick already has an example for this text"},
+      {SRC("%example 'a' .pick = @x\n%example 'a' .is_a = true\n%example 'ab' .pick = @x\n"), NULL}, // all differ
+  };
+  _expect_all(cases, sizeof(cases) / sizeof(cases[0]));
+  Case leader = {
+      "[[vpa]]\nmain = {\n  s\n  EOF .end\n}\ns = '(' &.h .begin {\n  ')' .end\n}\n%example '(' .h = true" S_LL, NULL};
+  _expect_all(&leader, 1);
+
+  static const struct {
+    const char* src;
+    const char* missing;
+  } hooks[] = {
+      {SRC(""), "is_a"},
+      {SRC("%example 'a' .is_a = true\n"), "pick"},
+      {SRC("%example 'a' .is_a = true\n%example 'b' .pick = .fail | @y\n"), NULL}, // the result of .note is ignored
+  };
+  for (size_t i = 0; i < sizeof(hooks) / sizeof(hooks[0]); i++) {
+    ParseState ps;
+    assert(_run(&ps, hooks[i].src));
+    int32_t hook_id = pp_hook_without_example(&ps);
+    assert(hooks[i].missing ? strcmp(symtab_get(&ps.vpa.hooks, hook_id), hooks[i].missing) == 0 : !hook_id);
+    if (!hooks[i].missing) {
+      assert(ps.examples[0].result == 1 && ps.examples[1].result == 6);
+    }
+    parse_state_free(&ps);
+  }
+}
+
 int main(void) {
   printf("test_post_process:\n");
   RUN(test_inline_macros);
   RUN(test_macro_errors);
   RUN(test_tags);
+  RUN(test_prefixes);
+  RUN(test_random_prefixes);
   RUN(test_ll_rules);
   RUN(test_ll1);
   RUN(test_empty_leaders);
   RUN(test_scopes);
+  RUN(test_recursive_trials);
   RUN(test_match_scopes);
+  RUN(test_examples);
   printf("all ok\n");
   return 0;
 }

@@ -1,6 +1,3 @@
-*.ll
-*.o
-*.h
-*.c
-!simple_lex/main.c
-main
+simple_nest/calc.h
+simple_nest/main
+*.dSYM

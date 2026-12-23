@@ -303,6 +303,91 @@ TEST(test_preserves_accepts) {
   }
 }
 
+// The same language, but the states of an odd and of an even number of steps are different ones.
+static Aut* _unrolled_aut(const FuzzNfa* n) {
+  Aut* a = _fuzz_aut(n);
+  for (size_t i = 0; i < 10; i++) {
+    TransitionDef t = n->trans[i];
+    aut_transition(a, (TransitionDef){t.from_state_id, t.to_state_id + FUZZ_STATES, t.cp_start, t.cp_end_inclusive},
+                   (DebugInfo){0});
+    aut_transition(a, (TransitionDef){t.from_state_id + FUZZ_STATES, t.to_state_id, t.cp_start, t.cp_end_inclusive},
+                   (DebugInfo){0});
+  }
+  for (size_t i = 0; i < 3; i++) {
+    aut_epsilon(a, n->eps[i][0] + FUZZ_STATES, n->eps[i][1] + FUZZ_STATES);
+  }
+  for (size_t i = 0; i < 5; i++) {
+    aut_action(a, n->actions[i][0] + FUZZ_STATES, n->actions[i][1]);
+  }
+  return a;
+}
+
+// The automaton of one input, with the action ids of `list`: accept ids stand for them.
+static void _merged_check(MergedAut* merged, int32_t input, const FuzzNfa* n, const int32_t* action_ids) {
+  for (int32_t code = 0; code < 243; code++) { // inputs of 5 letters, prefixes included
+    char text[FUZZ_INPUT_SIZE + 1] = {0};
+    int32_t state = merged->starts[input].state;
+    int32_t accept_id = merged->starts[input].accept_id;
+    for (int32_t i = 0, rest = code;; i++, rest /= 3) {
+      int32_t expected[FUZZ_ACTIONS + 1];
+      size_t size = _fuzz_expected(n, text, expected);
+      if (!size || n->conditional[expected[size - 1]]) {
+        expected[size++] = 0;
+      }
+      int32_t* actual = merged->accepts.numbers + merged->accepts.starts[accept_id];
+      assert((size_t)(merged->accepts.starts[accept_id + 1] - merged->accepts.starts[accept_id]) == size);
+      for (size_t j = 0; j < size; j++) {
+        assert(actual[j] == action_ids[expected[j]]);
+      }
+      if (i == FUZZ_INPUT_SIZE) {
+        break;
+      }
+      text[i] = (char)('a' + rest % 3);
+      DfaTrans* next = NULL;
+      for (size_t j = 0; j < darray_size(merged->aut->dfa_trans); j++) {
+        DfaTrans* t = &merged->aut->dfa_trans[j];
+        next = t->from == state && t->cp_start <= text[i] && text[i] <= t->cp_end ? t : next;
+      }
+      if (!next) {
+        assert(!_fuzz_expected(n, text, expected));
+        break;
+      }
+      state = next->to;
+      accept_id = next->accept.action_id;
+    }
+  }
+}
+
+TEST(test_merge) {
+  uint32_t seed = 7;
+  const int32_t ids[] = {0, 9, 3, 7, 5}; // not in the order of the actions
+  const int32_t other_ids[] = {0, 1, 3, 2, 4};
+  int32_t shared = 0;
+  for (int32_t round = 0; round < 300; round++) {
+    FuzzNfa n[] = {_fuzz_nfa(&seed), _fuzz_nfa(&seed)};
+    AutInput inputs[] = {
+        {_fuzz_aut(&n[0]), ids}, {_unrolled_aut(&n[0]), ids}, {_fuzz_aut(&n[0]), other_ids}, {_fuzz_aut(&n[1]), ids}};
+    int32_t state_size = 0;
+    for (size_t i = 0; i < 4; i++) {
+      aut_optimize(inputs[i].aut);
+      state_size += i == 1 ? 0 : aut_dfa_nstates(inputs[i].aut);
+    }
+    MergedAut merged = aut_merge(inputs, 4);
+    assert(merged.starts[0].state == merged.starts[1].state); // the same language, so nothing is left of the other one
+    assert(aut_dfa_nstates(merged.aut) <= state_size);
+    shared += aut_dfa_nstates(merged.aut) < state_size;
+    _merged_check(&merged, 0, &n[0], ids);
+    _merged_check(&merged, 1, &n[0], ids);
+    _merged_check(&merged, 2, &n[0], other_ids);
+    _merged_check(&merged, 3, &n[1], ids);
+    aut_merged_free(&merged);
+    for (size_t i = 0; i < 4; i++) {
+      aut_del(inputs[i].aut);
+    }
+  }
+  assert(shared > 100);
+}
+
 int main(void) {
   printf("test_aut:\n");
   RUN(test_lifecycle);
@@ -315,6 +400,7 @@ int main(void) {
   RUN(test_only_empty_match);
   RUN(test_only_reachable_fallbacks_block_merging);
   RUN(test_preserves_accepts);
+  RUN(test_merge);
   printf("all ok\n");
   return 0;
 }

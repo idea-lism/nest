@@ -114,3 +114,7 @@ void tree_next_child(const Tree* t, TreeChildren* c);
 
 // All errors of a version in source order. Caller frees the darray.
 TreeErrors tree_errors(const Tree* t, uint32_t version);
+
+// `at` moves on, or for the backward one from the end to the start of the number.
+uint32_t tree_read_varint(const Tree* t, uint32_t* at);
+uint32_t tree_read_backward_varint(const Tree* t, uint32_t* at);

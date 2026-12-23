@@ -6,14 +6,19 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 typedef Action* Actions;
+
+typedef AutInput* AutInputs;
 
 typedef struct {
   MIR_context_t ctx;
   VpaGenInput* input;
   Actions actions;
-  MIR_item_t scan_proto; // of scanners
+  AutInputs inputs; // of scopes, then of lookaheads
+  MIR_item_t dfa_proto;
+  MIR_item_t dfa;
 
   // Of the function being written
   MIR_item_t func;
@@ -47,26 +52,51 @@ static VpaScope* _scope(Gen* g, int32_t scope_id) {
   return scope;
 }
 
+static bool _same_re(ReIr a, ReIr b) {
+  bool same = darray_size(a) == darray_size(b);
+  for (size_t i = 0; same && i < darray_size(a); i++) {
+    same = a[i].kind == b[i].kind && a[i].start == b[i].start && a[i].end == b[i].end;
+  }
+  return same;
+}
+
+static bool _same_units(VpaActionUnits a, VpaActionUnits b) {
+  bool same = darray_size(a) == darray_size(b);
+  for (size_t i = 0; same && i < darray_size(a); i++) {
+    same = a[i] == b[i];
+  }
+  return same;
+}
+
+// Equal actions have the same id, so that scopes with the same lines can share states.
 static int32_t _add_action(Gen* g, VpaUnit* unit, int32_t begin_scope_id) {
   Action action = {unit->action_units, unit->lookahead, begin_scope_id};
+  for (size_t i = 1; i < darray_size(g->actions); i++) {
+    Action* other = &g->actions[i];
+    if (other->begin_scope_id == begin_scope_id && other->lookahead.kind == action.lookahead.kind &&
+        other->lookahead.hook_id == action.lookahead.hook_id &&
+        other->lookahead.scope_id == action.lookahead.scope_id && _same_re(other->lookahead.re, action.lookahead.re) &&
+        _same_units(other->action_units, action.action_units)) {
+      return (int32_t)i;
+    }
+  }
   darray_push(g->actions, action);
   return (int32_t)darray_size(g->actions) - 1;
 }
 
-static MIR_item_t _scanner(Gen* g, Aut* aut, Re* re, const char* kind, int32_t id) {
-  char name[32];
-  snprintf(name, sizeof(name), "lex_%s_%d", kind, id);
-  aut_optimize(aut);
-  MIR_item_t scanner = aut_gen(g->ctx, aut, name);
+static void _add_input(Gen* g, Aut* aut, Re* re, int32_t* action_ids) {
   re_del(re);
-  aut_del(aut);
-  return scanner;
+  aut_optimize(aut);
+  AutInput input = {aut, action_ids};
+  darray_push(g->inputs, input);
 }
 
 // The union of the lines. A scope call is the leader of the callee, with its actions.
-static MIR_item_t _scope_scanner(Gen* g, VpaScope* scope) {
+static void _add_scope(Gen* g, VpaScope* scope) {
   Aut* aut = aut_new();
   Re* re = re_new(aut);
+  int32_t* action_ids = darray_new(sizeof(int32_t), 1); // by line, the first match wins
+  action_ids[0] = 0;
   re_lparen(re);
   for (size_t i = 0; i < darray_size(scope->children); i++) {
     VpaUnit* unit = &scope->children[i];
@@ -79,24 +109,25 @@ static MIR_item_t _scope_scanner(Gen* g, VpaScope* scope) {
       begin_scope_id = unit->call_scope_id;
       unit = &_scope(g, begin_scope_id)->leader;
     }
-    int32_t action_id = _add_action(g, unit, begin_scope_id);
+    int32_t line = (int32_t)darray_size(action_ids);
+    darray_push(action_ids, _add_action(g, unit, begin_scope_id));
     re_fork(re);
     re_ir_exec(re, unit->re, g->input->re_frags);
-    re_action(re, action_id);
+    re_action(re, line);
     if (unit->lookahead.kind != VPA_LOOKAHEAD_NONE) {
-      aut_conditional(aut, action_id);
+      aut_conditional(aut, line);
     }
   }
   re_rparen(re);
-  return _scanner(g, aut, re, "scan", scope->scope_id);
+  _add_input(g, aut, re, action_ids);
 }
 
-static MIR_item_t _lookahead_scanner(Gen* g, int32_t action_id) {
+static void _add_lookahead(Gen* g, ReIr lookahead) {
   Aut* aut = aut_new();
   Re* re = re_new(aut);
-  re_ir_exec(re, g->actions[action_id].lookahead.re, g->input->re_frags);
+  re_ir_exec(re, lookahead, g->input->re_frags);
   re_action(re, 1);
-  return _scanner(g, aut, re, "look", action_id);
+  _add_input(g, aut, re, NULL);
 }
 
 // --- Functions that branch by scope or action id ---
@@ -139,12 +170,17 @@ static MIR_label_t* _branch_by_scope(Gen* g) {
   return labels;
 }
 
-static MIR_item_t _scan(Gen* g, MIR_item_t* scanners) {
+static void _call_dfa(Gen* g, size_t input) {
+  _emit(g, MIR_new_call_insn(g->ctx, 5, _ref(g, g->dfa_proto), _ref(g, g->dfa), g->value, g->lexer,
+                             _int(g, (int64_t)input)));
+}
+
+static MIR_item_t _scan(Gen* g) {
   _open_func(g, "lex_scan", 1);
   MIR_label_t* labels = _branch_by_scope(g);
   for (size_t i = 0; i < darray_size(labels); i++) {
     _emit(g, labels[i]);
-    _emit(g, MIR_new_call_insn(g->ctx, 4, _ref(g, g->scan_proto), _ref(g, scanners[i]), g->value, g->lexer));
+    _call_dfa(g, i);
     _emit(g, MIR_new_ret_insn(g->ctx, 1, g->value));
   }
   darray_del(labels);
@@ -172,8 +208,9 @@ static CodegenRanges _branch_by_action(Gen* g) {
   return ranges;
 }
 
-static MIR_item_t _look(Gen* g, MIR_item_t* scanners, MIR_item_t hook_proto, MIR_item_t hook) {
+static MIR_item_t _look(Gen* g, MIR_item_t value_proto, MIR_item_t hook, MIR_item_t trial) {
   _open_func(g, "lex_look", 1);
+  size_t input = darray_size(g->input->scopes);
   CodegenRanges ranges = _branch_by_action(g);
   for (size_t i = 0; i < darray_size(ranges); i++) {
     VpaLookahead* lookahead = &g->actions[i].lookahead;
@@ -182,11 +219,11 @@ static MIR_item_t _look(Gen* g, MIR_item_t* scanners, MIR_item_t hook_proto, MIR
       _emit(g, MIR_new_ret_insn(g->ctx, 1, _int(g, 1)));
       continue;
     }
-    if (lookahead->hook_id) {
-      _emit(g, MIR_new_call_insn(g->ctx, 5, _ref(g, hook_proto), _ref(g, hook), g->value, g->lexer,
-                                 _int(g, lookahead->hook_id)));
+    if (lookahead->re) {
+      _call_dfa(g, input++);
     } else {
-      _emit(g, MIR_new_call_insn(g->ctx, 4, _ref(g, g->scan_proto), _ref(g, scanners[i]), g->value, g->lexer));
+      _emit(g, MIR_new_call_insn(g->ctx, 5, _ref(g, value_proto), _ref(g, lookahead->hook_id ? hook : trial), g->value,
+                                 g->lexer, _int(g, lookahead->hook_id ? lookahead->hook_id : lookahead->scope_id)));
     }
     MIR_insn_code_t compare = lookahead->kind == VPA_LOOKAHEAD_POSITIVE ? MIR_NE : MIR_EQ;
     _emit(g, MIR_new_insn(g->ctx, compare, g->value, g->value, _int(g, 0)));
@@ -202,7 +239,7 @@ typedef struct {
   MIR_item_t proto_1;
   MIR_item_t proto_2;
   MIR_item_t begin_proto;
-  MIR_item_t hook_proto;
+  MIR_item_t value_proto;
   MIR_item_t feed;
   MIR_item_t begin;
   MIR_item_t end;
@@ -233,7 +270,7 @@ static void _unit(Gen* g, Callees* c, int32_t unit, int32_t begin_scope_id, bool
 
 static void _user_hook(Gen* g, Callees* c, int32_t hook_id, int32_t begin_scope_id, bool is_last) {
   _emit(g,
-        MIR_new_call_insn(g->ctx, 5, _ref(g, c->hook_proto), _ref(g, c->hook), g->value, g->lexer, _int(g, hook_id)));
+        MIR_new_call_insn(g->ctx, 5, _ref(g, c->value_proto), _ref(g, c->hook), g->value, g->lexer, _int(g, hook_id)));
   VpaActionUnits effects = _effects(g, hook_id);
   if (!effects) {
     return;
@@ -268,7 +305,13 @@ static void _unit(Gen* g, Callees* c, int32_t unit, int32_t begin_scope_id, bool
     _emit(g, MIR_new_ret_insn(ctx, 0)); // the rest of the action is in the old piece
     _emit(g, is_new);
   } else if (unit == -HOOK_ID_END) {
-    _call(g, c->proto_2, c->end, is_last);
+    _emit(g, MIR_new_call_insn(ctx, 5, _ref(g, c->value_proto), _ref(g, c->end), g->bit, g->lexer, _int(g, is_last)));
+    if (!is_last) {
+      MIR_label_t goes_on = MIR_new_label(ctx);
+      _emit(g, MIR_new_insn(ctx, MIR_BF, _label(g, goes_on), g->bit));
+      _emit(g, MIR_new_ret_insn(ctx, 0));
+      _emit(g, goes_on);
+    }
   } else if (unit == -HOOK_ID_FAIL) {
     _emit(g, MIR_new_call_insn(ctx, 3, _ref(g, c->proto_1), _ref(g, c->fail), g->lexer));
     _emit(g, MIR_new_ret_insn(ctx, 0));
@@ -293,14 +336,15 @@ static MIR_item_t _act(Gen* g, Callees* c) {
 }
 
 VpaFuncs vpa_gen(MIR_context_t ctx, VpaGenInput* input) {
-  Gen g = {.ctx = ctx, .input = input, .actions = darray_new(sizeof(Action), 1)};
+  Gen g = {
+      .ctx = ctx, .input = input, .actions = darray_new(sizeof(Action), 1), .inputs = darray_new(sizeof(AutInput), 0)};
   g.actions[0] = (Action){.begin_scope_id = -1};
-  g.scan_proto = _proto(ctx, "p_lex_scanner", 1, 1);
+  g.dfa_proto = _proto(ctx, "p_lex_dfa", 1, 2);
   Callees c = {
       .proto_1 = _proto(ctx, "p_lex_1", 0, 1),
       .proto_2 = _proto(ctx, "p_lex_2", 0, 2),
       .begin_proto = _proto(ctx, "p_lex_begin", 1, 3),
-      .hook_proto = _proto(ctx, "p_lex_hook", 1, 2),
+      .value_proto = _proto(ctx, "p_lex_value", 1, 2),
       .feed = MIR_new_import(ctx, "lex_feed"),
       .begin = MIR_new_import(ctx, "lex_begin"),
       .end = MIR_new_import(ctx, "lex_end"),
@@ -309,23 +353,34 @@ VpaFuncs vpa_gen(MIR_context_t ctx, VpaGenInput* input) {
       .undeclared = MIR_new_import(ctx, "lex_undeclared"),
   };
 
-  MIR_item_t* scanners = darray_new(sizeof(MIR_item_t), darray_size(input->scopes));
   for (size_t i = 0; i < darray_size(input->scopes); i++) {
-    scanners[i] = _scope_scanner(&g, &input->scopes[i]);
+    _add_scope(&g, &input->scopes[i]);
   }
-  MIR_item_t* lookahead_scanners = darray_new(sizeof(MIR_item_t), darray_size(g.actions));
   for (size_t i = 0; i < darray_size(g.actions); i++) {
-    bool has_regexp = g.actions[i].lookahead.kind != VPA_LOOKAHEAD_NONE && !g.actions[i].lookahead.hook_id;
-    lookahead_scanners[i] = has_regexp ? _lookahead_scanner(&g, (int32_t)i) : NULL;
+    if (g.actions[i].lookahead.re) {
+      _add_lookahead(&g, g.actions[i].lookahead.re);
+    }
   }
+  g.dfa = aut_gen(ctx, g.inputs, darray_size(g.inputs), "lex_dfa");
   VpaFuncs funcs = {
-      .scan = _scan(&g, scanners),
-      .look = _look(&g, lookahead_scanners, c.hook_proto, c.hook),
+      .scan = _scan(&g),
+      .look = _look(&g, c.value_proto, c.hook, MIR_new_import(ctx, "lex_try")),
       .act = _act(&g, &c),
       .eof = _eof(&g),
   };
-  darray_del(scanners);
-  darray_del(lookahead_scanners);
+  for (size_t i = 0; i < darray_size(g.inputs); i++) {
+    aut_del(g.inputs[i].aut);
+    darray_del((int32_t*)g.inputs[i].action_ids);
+  }
+  darray_del(g.inputs);
   darray_del(g.actions);
   return funcs;
+}
+
+int32_t vpa_main_scope_id(VpaGenInput* input) {
+  VpaScope* scope = input->scopes;
+  while (strcmp(scope->name, "main") != 0) {
+    scope++;
+  }
+  return scope->scope_id;
 }

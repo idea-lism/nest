@@ -54,15 +54,6 @@ void re_append_group_dot(ReRange* range); // .
 
 int32_t re_c_escape(char symbol);                  // \\[bfnrtv] -> codepoint, -1 if unknown
 int32_t re_hex_to_codepoint(const char* h, size_t size); // -1 above 10FFFF
-
-// --- Simple pattern compiler (one regexp per line) ---
-
-typedef struct ReLex ReLex;
-
-// `mode` flags: i = case-insensitive, b = binary (bytes, not UTF-8 codepoints).
-ReLex* re_lex_new(const char* mode);
-void re_lex_del(ReLex* l);
-int32_t re_lex_add(ReLex* l, const char* pattern, int32_t line, int32_t col, int32_t action_id);
 ```
 
 Regexps don't handle EOF or other boundaries, because they are zero width (can stack multiple times but still consume 0 input). Other DFA-based libraries don't handle this either.

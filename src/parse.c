@@ -10,7 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 
-typedef enum { IN_MAIN, IN_VPA, IN_SCOPE, IN_LL, IN_BRANCHES, IN_RE, IN_CHARCLASS, IN_STR } LexScope;
+typedef enum { IN_MAIN, IN_VPA, IN_SCOPE, IN_LL, IN_BRANCHES, IN_RE, IN_RE_LINE, IN_CHARCLASS, IN_STR } LexScope;
 
 // Punctuation is its own character.
 enum {
@@ -20,6 +20,8 @@ enum {
   T_IGNORE,
   T_EFFECT,
   T_DEFINE,
+  T_EXAMPLE,
+  T_TRUE,
   T_SORRY,
   T_EOF,
   // names, without the leading @ . :
@@ -226,7 +228,7 @@ static void _lex_vpa(Parser* p) {
       _fail(p, "binary regexps are not supported yet");
     }
   } else if (_is_id_start(*s)) {
-    _name_token(p, T_ID, 0, _name_size(s));
+    _name_token(p, p->scope == IN_VPA && _is_word(s, "true") ? T_TRUE : T_ID, 0, _name_size(s));
   } else if (isupper((uint8_t)*s)) {
     _name_token(p, _is_word(s, "EOF") ? T_EOF : T_FRAG_ID, 0, _name_size(s));
   } else if (*s == '*' && _is_id_start(s[1])) {
@@ -243,6 +245,8 @@ static void _lex_vpa(Parser* p) {
     _token(p, T_EFFECT, 7);
   } else if (_starts_with(s, "%define")) {
     _token(p, T_DEFINE, 7);
+  } else if (_starts_with(s, "%example")) {
+    _token(p, T_EXAMPLE, 8);
   } else if (_starts_with(s, "@{")) {
     _token(p, T_LIT_SCOPE, 2);
   } else if (*s == '{') {
@@ -360,6 +364,17 @@ static void _lex_re(Parser* p) {
   }
 }
 
+// The same without slashes around it
+static void _lex_re_line(Parser* p) {
+  if (_is_eof(p)) {
+    _token(p, T_END, 0);
+  } else if (*_rest(p) == '/') {
+    _fail(p, "a slash is written \\/");
+  } else {
+    _lex_re(p);
+  }
+}
+
 static void _lex_charclass(Parser* p) {
   const char* s = _rest(p);
   if (*s == ']') {
@@ -404,6 +419,9 @@ static void _next(Parser* p) {
     break;
   case IN_RE:
     _lex_re(p);
+    break;
+  case IN_RE_LINE:
+    _lex_re_line(p);
     break;
   case IN_CHARCLASS:
     _lex_charclass(p);
@@ -599,21 +617,28 @@ static ReIr _str(Parser* p) {
   return ir;
 }
 
-// The token of a literal, from its string
-static int32_t _literal(Parser* p, ReIr str) {
+// The text of a string: a darray, no NUL at the end
+static char* _text(ReIr str) {
   char* text = darray_new(sizeof(char), 0);
   for (size_t i = 0; i < darray_size(str); i++) {
-    if (!str[i].start) {
-      parse_error(p->ps, str[i].line, str[i].col, "a literal can't contain \\{0}");
-    }
     char buf[4];
     int32_t size = ustr_encode_utf8(buf, str[i].start);
     for (int32_t j = 0; j < size; j++) {
       darray_push(text, buf[j]);
     }
   }
-  darray_push(text, '\0');
-  int32_t token_id = symtab_intern_f(&p->ps->vpa.tokens, "lit.%s", text);
+  return text;
+}
+
+// The token of a literal, from its string
+static int32_t _literal(Parser* p, ReIr str) {
+  for (size_t i = 0; i < darray_size(str); i++) {
+    if (!str[i].start) {
+      parse_error(p->ps, str[i].line, str[i].col, "a literal can't contain \\{0}");
+    }
+  }
+  char* text = _text(str);
+  int32_t token_id = symtab_intern_f(&p->ps->vpa.tokens, "lit.%.*s", (int)darray_size(text), text);
   bitset_add_bit(p->ps->literals, (uint32_t)token_id);
   darray_del(text);
   return token_id;
@@ -668,11 +693,19 @@ static int32_t _user_hook(Parser* p) {
 static VpaLookahead _lookahead(Parser* p) {
   VpaLookahead lookahead = {.kind = p->token.kind == '&' ? VPA_LOOKAHEAD_POSITIVE : VPA_LOOKAHEAD_NEGATIVE};
   _next(p);
-  lookahead.re = _matcher(p);
-  if (!lookahead.re) {
+  Token t = p->token;
+  if (_eat(p, T_ID)) {
+    lookahead.scope_id = _intern(&p->names, t);
+  } else if (!(lookahead.re = _matcher(p))) {
     lookahead.hook_id = _user_hook(p);
   }
   return lookahead;
+}
+
+static void _maybe_lookahead(Parser* p, VpaUnit* unit) {
+  if (p->token.kind == '&' || p->token.kind == '!') {
+    unit->lookahead = _lookahead(p);
+  }
 }
 
 static VpaUnit* _add_unit(Parser* p, VpaUnits* units, VpaUnitKind kind) {
@@ -701,9 +734,7 @@ static void _scope_line(Parser* p, VpaUnits* units) {
     if (!unit->re) {
       _fail(p, "expected a regexp, string, fragment, EOF, scope or *macro");
     }
-    if (p->token.kind == '&' || p->token.kind == '!') {
-      unit->lookahead = _lookahead(p);
-    }
+    _maybe_lookahead(p, unit);
   }
   _actions(p, unit);
 }
@@ -749,12 +780,13 @@ static void _vpa_rule(Parser* p) {
   VpaUnit* leader = &scope->leader;
   leader->source_line = p->token.line;
   leader->source_col = p->token.col;
-  if (p->token.kind != T_SCOPE) { // `main` has no leader
+  if (p->token.kind != T_SCOPE) {
     if (_eat(p, T_EOF)) {
       leader->kind = VPA_EOF;
     } else if (!(leader->re = _matcher(p))) {
       _fail(p, "expected a regexp, string, fragment, EOF or scope");
     }
+    _maybe_lookahead(p, leader);
     _actions(p, leader);
   }
   if (p->token.kind == T_SCOPE) {
@@ -780,25 +812,48 @@ static void _ignore_toks(Parser* p) {
   } while (p->token.kind == T_TOK_ID);
 }
 
+static VpaActionUnits _effects(Parser* p, const char* what) {
+  VpaActionUnits effects = darray_new(sizeof(int32_t), 0);
+  do {
+    Token t = p->token;
+    int32_t effect = _action_unit(p);
+    if (!effect || effect <= -HOOK_ID_BUILTIN_COUNT) {
+      parse_error(p->ps, t.line, t.col, "expected %s", what);
+    }
+    darray_push(effects, effect);
+  } while (_eat(p, '|'));
+  return effects;
+}
+
 static void _effect_spec(Parser* p) {
   _next(p);
   Token name = p->token;
-  EffectDecl decl = {.hook_id = _user_hook(p), .effects = darray_new(sizeof(int32_t), 0)};
+  EffectDecl decl = {.hook_id = _user_hook(p)};
   for (size_t i = 0; i < darray_size(p->ps->vpa.effect_decls); i++) {
     if (p->ps->vpa.effect_decls[i].hook_id == decl.hook_id) {
       parse_error(p->ps, name.line, name.col, "the effects of .%.*s are already defined", name.name_size, name.name);
     }
   }
   _expect(p, '=', "'='");
-  do {
-    Token t = p->token;
-    int32_t effect = _action_unit(p);
-    if (!effect || effect <= -HOOK_ID_BUILTIN_COUNT) {
-      parse_error(p->ps, t.line, t.col, "expected a @token, .begin, .end or .fail");
-    }
-    darray_push(decl.effects, effect);
-  } while (_eat(p, '|'));
+  decl.effects = _effects(p, "a @token, .begin, .end or .fail");
   darray_push(p->ps->vpa.effect_decls, decl);
+}
+
+static void _example(Parser* p) {
+  _next(p);
+  if (p->token.kind != T_STR) {
+    _fail(p, "expected a string");
+    return;
+  }
+  ReIr str = _str(p);
+  HookExample example = {.text = _text(str), .source_line = p->token.line, .source_col = p->token.col};
+  re_ir_free(str);
+  example.hook_id = _user_hook(p);
+  _expect(p, '=', "'='");
+  if (!_eat(p, T_TRUE)) {
+    example.effects = _effects(p, "true, a @token, .begin, .end or .fail");
+  }
+  darray_push(p->ps->examples, example);
 }
 
 static void _define_frag(Parser* p) {
@@ -834,6 +889,9 @@ static void _vpa_line(Parser* p) {
   case T_DEFINE:
     _define_frag(p);
     break;
+  case T_EXAMPLE:
+    _example(p);
+    break;
   case T_ID:
     _vpa_rule(p);
     break;
@@ -841,7 +899,7 @@ static void _vpa_line(Parser* p) {
     _vpa_module_rule(p);
     break;
   default:
-    _fail(p, "expected a rule, *macro, %%ignore, %%effect or %%define");
+    _fail(p, "expected a rule, *macro, %%ignore, %%effect, %%define or %%example");
   }
 }
 
@@ -969,6 +1027,20 @@ static void _resolve_frags(Parser* p, ReIr re) {
   }
 }
 
+static void _resolve_scope(Parser* p, int32_t* scope_id, const VpaUnit* unit, const int32_t* scope_ids) {
+  if (*scope_id && !scope_ids[*scope_id]) {
+    parse_error(p->ps, unit->source_line, unit->source_col, "undefined scope %s", symtab_get(&p->names, *scope_id));
+  }
+  *scope_id = scope_ids[*scope_id];
+}
+
+static void _resolve_unit(Parser* p, VpaUnit* unit, const int32_t* scope_ids) {
+  _resolve_frags(p, unit->re);
+  _resolve_frags(p, unit->lookahead.re);
+  _resolve_scope(p, &unit->lookahead.scope_id, unit, scope_ids);
+  _resolve_scope(p, &unit->call_scope_id, unit, scope_ids);
+}
+
 // Token ids come first, then those of scopes. `scope_ids` is by name, 0 = no such scope.
 static void _resolve_scopes(Parser* p, int32_t* scope_ids) {
   VpaScope* scopes = p->ps->vpa.scopes;
@@ -981,16 +1053,9 @@ static void _resolve_scopes(Parser* p, int32_t* scope_ids) {
     }
   }
   for (size_t i = 0; i < darray_size(scopes); i++) {
-    _resolve_frags(p, scopes[i].leader.re);
+    _resolve_unit(p, &scopes[i].leader, scope_ids);
     for (size_t j = 0; j < darray_size(scopes[i].children); j++) {
-      VpaUnit* unit = &scopes[i].children[j];
-      _resolve_frags(p, unit->re);
-      _resolve_frags(p, unit->lookahead.re);
-      if (unit->kind == VPA_CALL && !scope_ids[unit->call_scope_id]) {
-        parse_error(p->ps, unit->source_line, unit->source_col, "undefined scope %s",
-                    symtab_get(&p->names, unit->call_scope_id));
-      }
-      unit->call_scope_id = scope_ids[unit->call_scope_id];
+      _resolve_unit(p, &scopes[i].children[j], scope_ids);
     }
   }
 }
@@ -1068,6 +1133,7 @@ bool parse_nest(ParseState* ps, const char* src) {
               .effect_decls = darray_new(sizeof(EffectDecl), 0),
               .re_frags = darray_new(sizeof(ReIr), 0)},
       .ll_rules = darray_new(sizeof(LlRule), 0),
+      .examples = darray_new(sizeof(HookExample), 0),
       .literals = bitset_new(),
   };
   symtab_init(&ps->vpa.tokens, 1);
@@ -1090,6 +1156,24 @@ bool parse_nest(ParseState* ps, const char* src) {
   symtab_free(&p.frag_names);
   symtab_free(&p.names);
   return !ps->error[0];
+}
+
+ReIr parse_regexp(ParseState* ps, const char* src, int32_t line, bool ignore_case) {
+  Parser p = {.ps = ps, .line = line, .scope = IN_RE_LINE, .ignore_case = ignore_case};
+  ustr_iter_init(&p.it, src, 0);
+  symtab_init(&p.frag_names, 0);
+  _next(&p);
+  ReIr ir = _re_union(&p, re_ir_new());
+  if (p.token.kind != T_END) {
+    _fail(&p, "expected the end of the line");
+  }
+  _resolve_frags(&p, ir);
+  symtab_free(&p.frag_names);
+  if (ps->error[0]) {
+    re_ir_free(ir);
+    return NULL;
+  }
+  return ir;
 }
 
 static void _free_unit(VpaUnit* unit) {
@@ -1140,6 +1224,11 @@ void parse_state_free(ParseState* ps) {
     _free_ll_units(ps->ll_rules[i].units);
   }
   darray_del(ps->ll_rules);
+  for (size_t i = 0; i < darray_size(ps->examples); i++) {
+    darray_del(ps->examples[i].text);
+    darray_del(ps->examples[i].effects);
+  }
+  darray_del(ps->examples);
   symtab_free(&ps->tags);
   bitset_del(ps->literals);
 }

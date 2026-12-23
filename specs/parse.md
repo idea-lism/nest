@@ -44,7 +44,17 @@ The lexer stays simple: it only solves the state and macro problem.
 
 Hooks receive the current position and parsed range in `Token tok`. With `%effect`, a hook returns a bitset of its declared effects (details in [vpa](vpa.md)).
 
-In a scope body, a regexp may be followed by a lookahead, either a regexp or a user hook: `&` must hold, `!` must not (details in [vpa](vpa.md)). `[[ll]]` has no lookahead predicates.
+`%example` gives the result of a user hook for one matched text. Only `nest p` uses it, as a stub for the C function:
+
+```nest
+%example "int" .is_type = true
+%example "some_token" .some_hook = @foo_token
+```
+
+- `true`: for a hook behind `&` or `!`. For a hook with an `%effect`: one or more of its effects, joined by `|`.
+- For any other text the hook returns 0.
+
+A regexp of the lexer may be followed by a lookahead, either a regexp, a user hook or a scope to try: `&` must hold, `!` must not (details in [vpa](vpa.md)). `[[ll]]` has no lookahead predicates.
 
 Semantics (also validated in [post process](post_process.md)):
 

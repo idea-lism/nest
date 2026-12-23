@@ -43,7 +43,7 @@ Each line is assigned an `action_id` starting from 1. Outputs token list in text
 
 Options:
 
-- `-m <regexp_case_mode>` — `i` for case-insensitive, `b` for binary
+- `-m i` — case-insensitive
 
 ### Run a parser (for test, usually)
 
@@ -51,7 +51,7 @@ Options:
 nest p grammar.nest <some_source_file
 ```
 
-Outputs AST in text form.
+Outputs AST in text form. Hooks written in C can't run here, `%example` lines in the grammar stand in for them.
 
 ### Parser generation
 
@@ -71,12 +71,11 @@ This produces `<prefix>.h` (here `calc.h`), a single self-contained header. In o
 Options:
 
 - `-p <prefix>` — generated function prefix (required; must match `[a-zA-Z]\w*`, max 64 chars)
-- `-v <level>` — verbosity level
 
 The generated `<prefix>.h`:
 
-- Defines a `<prefix>_next_cp(void* userdata)` callback that reads codepoints via a `UstrIter` inside the userdata struct
-- Provides a `tok_name()` helper mapping every `TOK_*` id to its name
+- Declares `<prefix>_parse()`, `<prefix>_edit()` to parse again after an edit, and getters for the tree
+- Provides `<prefix>_tok_name()`, the name of every `<PREFIX>_TOK_*` and `<PREFIX>_SCOPE_*` id
 - With `<PREFIX>_MAIN` defined, `main()` reads the file named by `argv[1]`, runs `<prefix>_parse()`, and prints errors, token list, and AST
 
 ### Syntax reference
@@ -90,66 +89,53 @@ nest r    # show bootstrap.nest reference
 
 ### Full parser (`examples/simple_nest`)
 
-Compiles a `.nest` grammar (VPA lexer + LL(1) parser) supporting C-like integer
-arithmetic with `if`/`else`/`while` control structures.
+An interpreter for integer arithmetic with `if`, `else` and `while`. `grammar.nest` is the syntax, `main.c` walks the tree
+with the generated getters.
 
 ```sh
-cd examples/simple_nest
-./build.sh
-echo 'while (x + 1) { y = 42; }' >input.txt
-./main input.txt
+examples/simple_nest/build.sh
+echo 'n = 5; f = 1; while (n > 1) { f = f * n; n = n - 1; }' | examples/simple_nest/main
 ```
 
-The build script defaults to the debug build of `nest`. Override with
-`NEST=path/to/nest`, `CC`, or `CFLAGS` environment variables.
+The build script uses the debug build of `nest`. Override it with `NEST=path/to/nest`, and the compiler with `CC` and `CFLAGS`.
 
 ## Benchmarks
 
-Benchmarks compare nest against [PackCC](https://github.com/arithy/packcc) and [tree-sitter](https://tree-sitter.github.io/) across calc, json, and kotlin grammars.
+nest against [PackCC](https://github.com/arithy/packcc) and [tree-sitter](https://tree-sitter.github.io/), on an Apple M5 Max:
 
-### Prerequisites
+**calc.txt, 224 KB**
 
-Requires a release build of nest:
+|  | MB/s | memory KB | edit µs | generate ms | compile ms | binary KB |
+|---|---|---|---|---|---|---|
+| nest | 58.5 | 7616 | 3743 | 3 | 253 | 53 |
+| PackCC | 10.6 | 64320 | - | 2 | 129 | 37 |
+| tree-sitter | 18.2 | 12800 | 1592 | 6 | 68 | 238 |
+
+**json.json, 276 KB**
+
+|  | MB/s | memory KB | edit µs | generate ms | compile ms | binary KB |
+|---|---|---|---|---|---|---|
+| nest | 127.6 | 1488 | 34 | 3 | 251 | 53 |
+| PackCC | 65.2 | 28832 | - | 2 | 119 | 36 |
+| tree-sitter | 49.4 | 4064 | 35 | 7 | 75 | 255 |
+
+**kotlin.kt, 49 KB**
+
+|  | MB/s | memory KB | edit µs | generate ms | compile ms | binary KB |
+|---|---|---|---|---|---|---|
+| nest | 37.6 | 1488 | 29 | 422 | 4059 | 412 |
+| PackCC | 1.1 | 98848 | - | 7 | 939 | 319 |
+| tree-sitter | 13.5 | 4144 | 1624 | 7053 | 655 | 3741 |
+
+PackCC builds no tree here. "edit" is the time to update the tree after typing one character. nest parses only the scopes
+around an edit again: in `json.nest` each object, array and string is a scope, `calc.nest` has only one.
+
+The [kotlin grammar](test/examples/kotlin/grammar.nest) shows how to fit a large language into LL(1): scopes, lookahead and
+trial runs in the lexer decide what a `<` or `{` means. Its price is the time to compile the parser.
 
 ```sh
-ruby config.rb release
-ninja
+ruby config.rb release && ninja
+ruby benchmark/run.rb
 ```
 
-### Quick run
-
-```sh
-benchmark/benchmark
-```
-
-This generates inputs, runs all benchmarks (internal + comparison), and produces markdown reports in `benchmark/results/`.
-
-### Individual steps
-
-```sh
-ruby benchmark/run.rb setup      # install competitors (packcc, tree-sitter)
-ruby benchmark/run.rb gen        # generate internal benchmark inputs
-ruby benchmark/run.rb internal   # nest-only ablation: memoize modes × optimization levels
-ruby benchmark/run.rb compare    # nest vs packcc vs tree-sitter
-ruby benchmark/run.rb report     # generate markdown reports from CSVs
-ruby benchmark/run.rb all        # gen + internal + compare + report
-```
-
-### Internal benchmarks
-
-Nest-only comparison across:
-
-- **Optimization:** `-O0`, `-O2`
-- **Input sizes:** 1KB, 10KB, 100KB, 1MB
-
-Metrics: parse time, throughput (MB/s), peak RSS, token/chunk counts, memoize table size, lex vs parse time split.
-
-### Comparison benchmarks
-
-Cross-framework on identical grammars/inputs (from PackCC benchmark repo):
-
-- **nest** (shared memoize, `-O2`)
-- **PackCC** (PEG-to-C)
-- **tree-sitter** (GLR)
-
-Metrics: parse throughput, peak RSS, grammar compile time, binary size.
+What is measured, and how: [benchmark/spec.md](benchmark/spec.md).

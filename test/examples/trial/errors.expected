@@ -1,0 +1,14 @@
+1:5: [lambda]: syntax error at @name
+1:17: token error
+1:20: token error
+1:23: token error
+------
+  @name "a"
+  @name "b"
+  @arrow "->"
+  @name "c"
+  @name "a"
+  @name "M"
+  @name "K"
+  @name "c"
+------
