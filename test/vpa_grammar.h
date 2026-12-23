@@ -92,7 +92,7 @@ static int32_t _read_unit_id(const char* p) {
   return strcmp(p, ".begin") == 0  ? -HOOK_ID_BEGIN
          : strcmp(p, ".end") == 0  ? -HOOK_ID_END
          : strcmp(p, ".fail") == 0 ? -HOOK_ID_FAIL
-                                   : -(HOOK_ID_BUILTIN_COUNT + p[1] - 'a');
+                                   : -(HOOK_ID_FIRST_USER + p[1] - 'a');
 }
 
 static Line _read_line(char* src) {
@@ -215,7 +215,7 @@ static VpaGenInput _vpa_input(Grammar* g) {
   }
   for (int32_t i = 0; i < 26; i++) {
     if (g->effect_size[i]) {
-      EffectDecl decl = {HOOK_ID_BUILTIN_COUNT + i, _units(g->effects[i], g->effect_size[i])};
+      EffectDecl decl = {HOOK_ID_FIRST_USER + i, _units(g->effects[i], g->effect_size[i])};
       darray_push(input.effect_decls, decl);
     }
   }
@@ -317,7 +317,7 @@ static char* _random_lookahead(uint32_t* seed, char* p) {
   return p + sprintf(p, "%s", kind < 6 ? others[kind - 2] : "");
 }
 
-[[maybe_unused]] static void _random_scopes(uint32_t* seed, char* p) {
+static void _random_scopes(uint32_t* seed, char* p) {
   const char* units[] = {"", " a", " b c", " x d", " .v", " .w a", " .fail", " a .fail b"};
   p += sprintf(p, "%%ignore x\n%%.w=e|.fail\n%%.u=f|.end\n");
   for (int32_t i = 0; i < 4; i++) {

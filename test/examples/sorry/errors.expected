@@ -1,0 +1,16 @@
+2:3: [main]: syntax error at body
+3:8: unclosed body
+3:8: unclosed body
+------
+@name "f"
+  @name "a"
+  @char " "
+  @char "x"
+  @char " "
+    @char "("
+    @char " "
+  @char " "
+@name "g"
+@name "h"
+  @char " "
+------

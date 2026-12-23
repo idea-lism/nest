@@ -9,7 +9,7 @@ typedef struct {
   void (*act)(int64_t lexer, int64_t action_id);
   int64_t (*eof)(int64_t lexer, int64_t scope_id); // the action at the end of input, 0 = none
 
-  int32_t (*hook)(void* user, int32_t hook_id, Span span);
+  uint32_t (*hook)(void* user, int32_t hook_id, Span span);
   int32_t main_scope_id;
 } LexCode;
 

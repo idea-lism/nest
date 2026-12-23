@@ -24,19 +24,10 @@ void symtab_free(Symtab* st) {
 int32_t symtab_find(const Symtab* st, const char* name) {
   for (size_t i = 0; i < darray_size(st->offsets); i++) {
     if (strcmp(st->buf + st->offsets[i], name) == 0) {
-      return i + st->start_num;
+      return (int32_t)i + st->start_num;
     }
   }
   return -1;
-}
-
-int32_t symtab_find_f(const Symtab* st, const char* fmt_str, ...) {
-  char buf[256];
-  va_list ap;
-  va_start(ap, fmt_str);
-  vsnprintf(buf, sizeof(buf), fmt_str, ap);
-  va_end(ap);
-  return symtab_find(st, buf);
 }
 
 int32_t symtab_intern(Symtab* st, const char* name) {
@@ -55,7 +46,7 @@ int32_t symtab_intern(Symtab* st, const char* name) {
 int32_t symtab_intern_f(Symtab* st, const char* fmt_str, ...) {
   va_list ap;
   va_start(ap, fmt_str);
-  int len = vsnprintf(NULL, 0, fmt_str, ap);
+  int32_t len = vsnprintf(NULL, 0, fmt_str, ap);
   va_end(ap);
 
   int32_t off = (int32_t)darray_size(st->buf);

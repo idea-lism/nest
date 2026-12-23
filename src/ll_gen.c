@@ -68,7 +68,7 @@ static void _production(Gen* g, LlRow* row, LlProduction* production, bool is_sc
   }
 }
 
-// The last production is the default: a wrong term is then rejected by the first token symbol it meets.
+// A wrong term gets some production, and is then rejected by the first token symbol it meets.
 static void _row(Gen* g, LlRow* row, int32_t term_size, bool is_scope) {
   size_t production_size = darray_size(row->productions);
   MIR_label_t* targets = darray_new(sizeof(MIR_label_t), production_size);

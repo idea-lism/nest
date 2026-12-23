@@ -16,22 +16,34 @@ SEPARATOR = "------\n"
 
 abort "#{NEST} not found, run: ruby config.rb #{MODE} && ninja" unless File.executable?(NEST)
 
-# Names of the @tokens at the start of each line
-def leaves(section)
-  section.scan(/^ *(@\S+)/).flatten
-end
-
-# Without errors, the tree has exactly the tokens of the lexer.
+# Without errors, the tree has exactly the tokens of the lexer: `@name "text"` there, `@name` here.
 def tokens_differ?(output)
   errors, tokens, tree = output.split(SEPARATOR, 3)
-  errors.empty? && leaves(tokens) != leaves(tree)
+  tokens = tokens.lines.map(&:lstrip)
+  leaves = tree.lines(chomp: true).map(&:lstrip).grep(/^@/)
+  errors.empty? && !(tokens.size == leaves.size && tokens.zip(leaves).all? { |token, leaf| token.start_with?("#{leaf} \"") })
+end
+
+# nil if they are the same
+def diff(expected, actual)
+  File.binwrite "#{WORK_DIR}/expected", expected
+  File.binwrite "#{WORK_DIR}/actual", actual
+  message, same = Open3.capture2e("diff", "-u", "#{WORK_DIR}/expected", "#{WORK_DIR}/actual")
+  message unless same.success?
+end
+
+# 0, or 1 if there are errors
+def check_status(program, status, output)
+  expected = output.start_with?(SEPARATOR) ? 0 : 1
+  "#{program} exits with #{status.exitstatus.inspect} instead of #{expected}" if status.exitstatus != expected
 end
 
 # `nest p` prints the same errors and the same tree.
-def nest_p_differs?(grammar, input, output)
+def check_nest_p(grammar, input, output)
   errors, _, tree = output.split(SEPARATOR, 3)
-  actual_tree, actual_errors, = Open3.capture3(NEST, "p", grammar, stdin_data: File.binread(input))
-  [actual_errors, actual_tree] != [errors, tree]
+  actual_tree, actual_errors, status = Open3.capture3(NEST, "p", grammar, stdin_data: File.binread(input))
+  message = diff(errors + SEPARATOR + tree, actual_errors + SEPARATOR + actual_tree)
+  message ? "nest p:\n#{message}" : check_status("nest p", status, output)
 end
 
 def build(name, grammar)
@@ -57,17 +69,13 @@ Dir.glob("#{ROOT}/test/examples/*/grammar.nest").sort.each do |grammar|
     puts "FAIL #{name}: build", message
     next
   end
+  has_sorry = File.read(grammar).match?(/= *sorry/) # drops tokens
   Dir.glob("#{dir}/*.input").sort.each do |input|
-    expected = input.sub(/\.input$/, ".expected")
-    actual = "#{WORK_DIR}/actual"
-    output, = Open3.capture2e("#{WORK_DIR}/#{name}", input)
-    File.write actual, output
-    diff, same = Open3.capture2e("diff", "-u", expected, actual)
-    problem =
-      if !same.success? then diff
-      elsif tokens_differ?(output) then "the tree does not have the tokens of the lexer"
-      elsif nest_p_differs?(grammar, input, output) then "nest p prints something else"
-      end
+    expected = File.binread(input.sub(/\.input$/, ".expected"))
+    output, status = Open3.capture2e("#{WORK_DIR}/#{name}", input)
+    problem = diff(expected, output) || check_status(name, status, output)
+    problem ||= "the tree does not have the tokens of the lexer" if !has_sorry && tokens_differ?(output)
+    problem ||= check_nest_p(grammar, input, output)
     if !problem
       passed += 1
     else

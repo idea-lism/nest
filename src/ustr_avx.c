@@ -2,6 +2,7 @@
 
 #include "ustr.h"
 #include "ustr_intern.h"
+#include "ustr_simd.h"
 #include <immintrin.h>
 #include <string.h>
 
@@ -10,80 +11,12 @@
 // Port of the NEON implementation (ustr_neon.c) using the same simdutf "lookup4" algorithm.
 // Processes 32 bytes per iteration instead of 16.
 
-#define TOO_SHORT (1 << 0)
-#define TOO_LONG (1 << 1)
-#define OVERLONG_3 (1 << 2)
-#define TOO_LARGE (1 << 3)
-#define SURROGATE (1 << 4)
-#define OVERLONG_2 (1 << 5)
-#define TOO_LARGE_1000 (1 << 6)
-#define OVERLONG_4 (1 << 6)
-#define TWO_CONTS (1 << 7)
-#define CARRY (TOO_SHORT | TOO_LONG | TWO_CONTS)
-
 // Tables are duplicated across both 128-bit lanes for _mm256_shuffle_epi8.
 
 static __m256i _load_tbl(const uint8_t tbl[16]) {
   __m128i lo = _mm_loadu_si128((const __m128i*)tbl);
   return _mm256_broadcastsi128_si256(lo);
 }
-
-static const uint8_t byte_1_high_tbl[16] = {
-    TOO_LONG,
-    TOO_LONG,
-    TOO_LONG,
-    TOO_LONG,
-    TOO_LONG,
-    TOO_LONG,
-    TOO_LONG,
-    TOO_LONG,
-    TWO_CONTS,
-    TWO_CONTS,
-    TWO_CONTS,
-    TWO_CONTS,
-    TOO_SHORT | OVERLONG_2,
-    TOO_SHORT,
-    TOO_SHORT | OVERLONG_3 | SURROGATE,
-    TOO_SHORT | TOO_LARGE | TOO_LARGE_1000 | OVERLONG_4,
-};
-
-static const uint8_t byte_1_low_tbl[16] = {
-    CARRY | OVERLONG_3 | OVERLONG_2 | OVERLONG_4,
-    CARRY | OVERLONG_2,
-    CARRY,
-    CARRY,
-    CARRY | TOO_LARGE,
-    CARRY | TOO_LARGE | TOO_LARGE_1000,
-    CARRY | TOO_LARGE | TOO_LARGE_1000,
-    CARRY | TOO_LARGE | TOO_LARGE_1000,
-    CARRY | TOO_LARGE | TOO_LARGE_1000,
-    CARRY | TOO_LARGE | TOO_LARGE_1000,
-    CARRY | TOO_LARGE | TOO_LARGE_1000,
-    CARRY | TOO_LARGE | TOO_LARGE_1000,
-    CARRY | TOO_LARGE | TOO_LARGE_1000,
-    CARRY | TOO_LARGE | TOO_LARGE_1000 | SURROGATE,
-    CARRY | TOO_LARGE | TOO_LARGE_1000,
-    CARRY | TOO_LARGE | TOO_LARGE_1000,
-};
-
-static const uint8_t byte_2_high_tbl[16] = {
-    TOO_SHORT,
-    TOO_SHORT,
-    TOO_SHORT,
-    TOO_SHORT,
-    TOO_SHORT,
-    TOO_SHORT,
-    TOO_SHORT,
-    TOO_SHORT,
-    TOO_LONG | OVERLONG_2 | TWO_CONTS | OVERLONG_3 | TOO_LARGE_1000 | OVERLONG_4,
-    TOO_LONG | OVERLONG_2 | TWO_CONTS | OVERLONG_3 | TOO_LARGE,
-    TOO_LONG | OVERLONG_2 | TWO_CONTS | SURROGATE | TOO_LARGE,
-    TOO_LONG | OVERLONG_2 | TWO_CONTS | SURROGATE | TOO_LARGE,
-    TOO_SHORT,
-    TOO_SHORT,
-    TOO_SHORT,
-    TOO_SHORT,
-};
 
 // _mm256_shuffle_epi8 uses only the low 4 bits as index (and zeros lane if bit 7 is set).
 // So we can use it as a 16-entry table lookup per 128-bit lane.
@@ -165,7 +98,7 @@ static void _extract_marks(__m256i is_lead, uint8_t* out) {
   memcpy(out, &mask, 4);
 }
 
-int ustr_validate(const uint8_t* data, size_t sz, uint8_t* marks) {
+int32_t ustr_validate(const uint8_t* data, size_t sz, uint8_t* marks) {
   __m256i error = _mm256_setzero_si256();
   __m256i prev_input = _mm256_setzero_si256();
   __m256i prev_incomplete = _mm256_setzero_si256();

@@ -7,10 +7,10 @@ ninja
 rm -rf build/coverage/profraw build/coverage/html
 mkdir -p build/coverage/profraw
 
-export LLVM_PROFILE_FILE="build/coverage/profraw/%p.profraw"
+export LLVM_PROFILE_FILE="$PWD/build/coverage/profraw/%p.profraw"
 
-for t in build/coverage/test_*; do
-  [ -x "$t" ] || continue
+tests=$(ninja -t targets rule link | grep /test_)
+for t in $tests; do
   echo "--- $t ---"
   "$t"
 done
@@ -24,9 +24,8 @@ fi
 
 $llvm_profdata merge -sparse build/coverage/profraw/*.profraw -o build/coverage/coverage.profdata
 
-objects=""
-for t in build/coverage/test_*; do
-  [ -x "$t" ] || continue
+objects="-object build/coverage/nest"
+for t in $tests; do
   objects="$objects -object $t"
 done
 

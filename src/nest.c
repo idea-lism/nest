@@ -34,6 +34,42 @@ static bool _report(const char* path) {
   return false;
 }
 
+// The whole file, which may be a pipe, as a ustr. Reports errors.
+static char* _read_ustr(FILE* f, const char* path) {
+  char* bytes = darray_new(sizeof(char), 0);
+  size_t size = 0;
+  size_t read_size;
+  do {
+    bytes = darray_grow(bytes, size + 65536);
+    read_size = fread(bytes + size, 1, 65536, f);
+    size += read_size;
+  } while (read_size && size <= INT32_MAX);
+  char* text = NULL;
+  size_t pos;
+  if (ferror(f)) {
+    _report(path);
+  } else if (size > INT32_MAX) {
+    fprintf(stderr, "%s: too large, at most 2 GiB are allowed\n", path);
+  } else if (!(text = ustr_new(size, bytes))) {
+    ustr_find_error(size, bytes, &pos);
+    fprintf(stderr, "%s: invalid UTF-8 at byte %zu\n", path, pos);
+  }
+  darray_del(bytes);
+  return text;
+}
+
+// The same by name
+static char* _read_path(const char* path) {
+  FILE* f = fopen(path, "rb");
+  if (!f) {
+    _report(path);
+    return NULL;
+  }
+  char* text = _read_ustr(f, path);
+  fclose(f);
+  return text;
+}
+
 static void _print_warnings(ParseState* ps, const char* path) {
   for (size_t i = 0; i < darray_size(ps->vpa.scopes); i++) {
     VpaScope* scope = &ps->vpa.scopes[i];
@@ -47,12 +83,7 @@ static void _print_warnings(ParseState* ps, const char* path) {
 }
 
 static bool _load(ParseState* ps, const char* path) {
-  FILE* f = fopen(path, "rb");
-  if (!f) {
-    return _report(path);
-  }
-  char* src = ustr_from_file(f); // reports its own errors
-  fclose(f);
+  char* src = _read_path(path);
   if (!src) {
     return false;
   }
@@ -101,26 +132,6 @@ static bool _write_header(ParseState* ps, const char* prefix) {
 
 // --- Input for `nest p` and `nest l` ---
 
-// The whole file, which may be a pipe, as a ustr
-static char* _read_ustr(FILE* f, const char* path) {
-  char* bytes = darray_new(sizeof(char), 0);
-  size_t size = 0;
-  size_t read_size;
-  do {
-    bytes = darray_grow(bytes, size + 65536);
-    read_size = fread(bytes + size, 1, 65536, f);
-    size += read_size;
-  } while (read_size);
-  char* text = ustr_new(size, bytes);
-  if (!text) {
-    size_t pos;
-    ustr_find_error(size, bytes, &pos);
-    fprintf(stderr, "%s: invalid UTF-8 at byte %zu\n", path, pos);
-  }
-  darray_del(bytes);
-  return text;
-}
-
 static bool _parse_stdin(ParseState* ps, const char* path) {
   int32_t hook_id = pp_hook_without_example(ps);
   if (hook_id) {
@@ -135,33 +146,29 @@ static bool _parse_stdin(ParseState* ps, const char* path) {
 }
 
 // One regexp per line, empty lines don't count.
-static ReIr* _token_defs(ParseState* ps, const char* src, bool ignore_case) {
-  ReIr* token_defs = darray_new(sizeof(ReIr), 0);
+static TokenDefs _token_defs(ParseState* ps, const char* src, bool ignore_case) {
+  TokenDefs token_defs = darray_new(sizeof(ReIr), 0);
   int32_t line = 1;
   for (const char* s = src; *s && !ps->error[0]; line++) {
-    size_t size = strcspn(s, "\n");
+    size_t size = strcspn(s, "\r\n");
     if (size) {
       char* regexp = ustr_new(size, s);
       darray_push(token_defs, parse_regexp(ps, regexp, line, ignore_case));
       ustr_del(regexp);
     }
-    s += size + (s[size] == '\n');
+    s += size + (s[size] == '\r');
+    s += *s == '\n';
   }
   return token_defs;
 }
 
 static bool _split_stdin(const char* path, bool ignore_case) {
-  FILE* f = fopen(path, "rb");
-  if (!f) {
-    return _report(path);
-  }
-  char* src = _read_ustr(f, path);
-  fclose(f);
+  char* src = _read_path(path);
   if (!src) {
     return false;
   }
   ParseState ps = {0};
-  ReIr* token_defs = _token_defs(&ps, src, ignore_case);
+  TokenDefs token_defs = _token_defs(&ps, src, ignore_case);
   ustr_del(src);
   char* text = NULL;
   if (ps.error[0]) {

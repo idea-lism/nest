@@ -49,6 +49,8 @@ typedef struct {
   uint32_t piece_at;
 } TreeChild;
 
+typedef TreeChild* OpenChildren;
+
 typedef struct {
   uint32_t node_at; // the scope's own node in Tree.open_nodes
   int32_t outer_end;
@@ -67,7 +69,7 @@ typedef struct Tree {
   OpenNodes open_nodes;
   OpenPieces open_pieces;
   TreeErrors open_errors;
-  TreeChild* open_children; // darray
+  OpenChildren open_children;
 } Tree;
 
 Tree* tree_new(void);

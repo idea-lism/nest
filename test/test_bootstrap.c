@@ -5,6 +5,7 @@
 #include "../src/post_process.h"
 #include "../src/ustr.h"
 #include "../src/vpa_gen.h"
+#include "rand.h"
 
 #include <assert.h>
 #include <mir-gen.h>
@@ -35,7 +36,7 @@ typedef struct {
   int32_t quote;
 } HookData;
 
-static int32_t _hook(void* data, int32_t hook_id, Span span) {
+static uint32_t _hook(void* data, int32_t hook_id, Span span) {
   HookData* d = data;
   int32_t cp = ustr_cp_at(d->text, span.start);
   if (hook_id == d->g->set_quote) {
@@ -151,11 +152,11 @@ static void test_reads_itself(void) {
   _del_generated(&g);
 }
 
-// What the grammar can't say, or lets through on purpose
+// What a grammar can't say
 static bool _is_beyond_grammar(const char* error) {
   const char* messages[] = {
-      "undefined",  "recursive",     "already defined", "is a codepoint",     "not supported yet",   "is above",
-      "range ends", "can't contain", "a tag name",      "a fragment name or", "expected ']', a sla",
+      "undefined",         "recursive", "already defined", "is a codepoint",
+      "not supported yet", "is above",  "range ends",      "can't contain",
   };
   for (size_t i = 0; i < sizeof(messages) / sizeof(messages[0]); i++) {
     if (strstr(error, messages[i])) {
@@ -193,13 +194,6 @@ static void _compare(const Generated* g, const char* src, size_t size, Counts* c
   }
   parse_state_free(&ps);
   ustr_del(text);
-}
-
-static uint32_t _rand(uint32_t* seed, uint32_t n) {
-  *seed ^= *seed << 13;
-  *seed ^= *seed >> 17;
-  *seed ^= *seed << 5;
-  return *seed % n;
 }
 
 // The file with a piece removed, copied elsewhere, or replaced by something else.

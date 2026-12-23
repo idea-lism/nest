@@ -1,5 +1,6 @@
 #include "../src/ustr.h"
 #include "../src/ustr_intern.h"
+#include "rand.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -361,11 +362,16 @@ TEST(test_find_error_truncated_mid_string) {
 
 // --- Slicing ---
 
+static char* _slice(const char* s, int32_t cp_start, int32_t cp_end) {
+  UstrByteSlice slice = ustr_slice_bytes(s, cp_start, cp_end);
+  return ustr_new((size_t)slice.size, slice.s);
+}
+
 TEST(test_slice_ascii) {
   char* s = ustr_new(5, "hello");
   assert(s != NULL);
 
-  char* sl = ustr_slice(s, 1, 4);
+  char* sl = _slice(s, 1, 4);
   assert(sl != NULL);
   assert(ustr_bytesize(sl) == 3);
   assert(memcmp(sl, "ell", 3) == 0);
@@ -379,22 +385,10 @@ TEST(test_slice_multibyte) {
   char* s = ustr_new(sizeof(input) - 1, input);
   assert(s != NULL);
 
-  char* sl = ustr_slice(s, 1, 4);
+  char* sl = _slice(s, 1, 4);
   assert(sl != NULL);
   assert(ustr_bytesize(sl) == 9);
   assert(ustr_size(sl) == 3);
-  ustr_del(sl);
-  ustr_del(s);
-}
-
-TEST(test_slice_negative) {
-  char* s = ustr_new(5, "hello");
-  assert(s != NULL);
-
-  char* sl = ustr_slice(s, -2, 5);
-  assert(sl != NULL);
-  assert(ustr_bytesize(sl) == 2);
-  assert(memcmp(sl, "lo", 2) == 0);
   ustr_del(sl);
   ustr_del(s);
 }
@@ -408,7 +402,6 @@ TEST(test_slice_bytes) {
   assert(ustr_slice_bytes(s, 0, 5).size == 6);
   assert(ustr_slice_bytes(s, 3, 1).size == 0);
   assert(ustr_slice_bytes(s, 1, 99).size == 5);
-  assert(ustr_slice_bytes(s, -9, -3).size == 3);
   ustr_del(s);
 }
 
@@ -430,7 +423,6 @@ TEST(test_offsets) {
       ustr_iter_init(&it, s, i);
       assert(it.byte_index == starts[i] && it.cp_index == i);
       assert(ustr_cp_at(s, i) == (i < cp_size ? values[i * 7 % 4] : -1));
-      assert(strcmp(ustr_slice_cp(s, i).buf, i < cp_size ? cps[i * 7 % 4] : "") == 0);
       UstrByteSlice slice = ustr_slice_bytes(s, i, cp_size);
       assert(slice.s == s + starts[i] && slice.size == starts[cp_size] - starts[i]);
     }
@@ -443,7 +435,7 @@ TEST(test_slice_empty) {
   char* s = ustr_new(5, "hello");
   assert(s != NULL);
 
-  char* sl = ustr_slice(s, 3, 3);
+  char* sl = _slice(s, 3, 3);
   assert(sl != NULL);
   assert(ustr_bytesize(sl) == 0);
   ustr_del(sl);
@@ -509,22 +501,98 @@ TEST(test_large_mixed) {
   ustr_del(s);
 }
 
-// --- Scalar vs NEON consistency ---
+// --- SIMD vs scalar: the same answer, and the same marks for valid text ---
 
-TEST(test_scalar_neon_consistency) {
-  const char input[] = "a\xC3\xA9\xE2\x82\xAC\xF0\x9F\x98\x80"
-                       "hello world!\xC3\xA9\xE2\x82\xAC";
-  size_t len = sizeof(input) - 1;
+TEST(test_simd) {
+  static const char* valid[] = {"a", "é", "\u20ac", "\U0001f600", "\u0800", "\U00010000", "\U0010ffff", "\ud7ff"};
+  static const char* invalid[] = {"\xC0\x80",
+                                  "\xC1\xBF",
+                                  "\xE0\x80\x80",
+                                  "\xE0\x9F\xBF",
+                                  "\xF0\x80\x80\x80",
+                                  "\xF0\x8F\xBF\xBF",
+                                  "\xED\xA0\x80",
+                                  "\xED\xBF\xBF",
+                                  "\xF4\x90\x80\x80",
+                                  "\xF5\x80\x80\x80",
+                                  "\x80",
+                                  "\xBF\xBF",
+                                  "\xC3",
+                                  "\xE2\x82",
+                                  "\xF0\x9F\x98",
+                                  "\xFE",
+                                  "\xFF",
+                                  "\xC3\xC3",
+                                  "\xE2\x82\xE2\x82",
+                                  "\xC3\xA9\x80"};
+  size_t invalid_size = sizeof(invalid) / sizeof(invalid[0]);
+  uint32_t seed = 1;
+  // each invalid piece at each offset, so also across the 16 or 32 bytes of a step. The last round is valid.
+  for (size_t kind = 0; kind <= invalid_size; kind++) {
+    for (size_t offset = 0; offset < 100; offset++) {
+      for (size_t end = 0; end < 40; end += 13) {
+        char text[256];
+        size_t size = 0;
+        while (size < offset) {
+          const char* piece = valid[_rand(&seed, sizeof(valid) / sizeof(valid[0]))];
+          piece = size + strlen(piece) > offset ? "a" : piece;
+          memcpy(text + size, piece, strlen(piece));
+          size += strlen(piece);
+        }
+        if (kind < invalid_size) {
+          memcpy(text + size, invalid[kind], strlen(invalid[kind]));
+          size += strlen(invalid[kind]);
+        }
+        memset(text + size, 'b', end);
+        size += end;
+        uint8_t scalar_marks[32] = {0};
+        uint8_t simd_marks[32] = {0};
+        bool is_valid = kind == invalid_size;
+        assert((ustr_validate_scalar((const uint8_t*)text, size, scalar_marks) == 0) == is_valid);
+        assert((ustr_validate((const uint8_t*)text, size, simd_marks) == 0) == is_valid);
+        assert(!is_valid || memcmp(scalar_marks, simd_marks, sizeof(simd_marks)) == 0);
+        char* s = ustr_new(size, text);
+        assert(!s == !is_valid);
+        ustr_del(s);
+      }
+    }
+  }
+}
 
-  size_t mark_sz = (len + 7) / 8;
-  uint8_t marks_s[8] = {0};
-  uint8_t marks_n[8] = {0};
+// --- encode, from_file ---
 
-  int rs = ustr_validate_scalar((const uint8_t*)input, len, marks_s);
-  int rn = ustr_validate((const uint8_t*)input, len, marks_n);
-  assert(rs == 0);
-  assert(rn == 0);
-  assert(memcmp(marks_s, marks_n, mark_sz) == 0);
+// Encoded and read back, around each change of the length
+TEST(test_encode) {
+  const struct {
+    int32_t cp;
+    int32_t size;
+  } cases[] = {{0, 1},      {0x7f, 1},   {0x80, 2},   {0x7ff, 2},   {0x800, 3},
+               {0xd7ff, 3}, {0xe000, 3}, {0xffff, 3}, {0x10000, 4}, {0x10ffff, 4}};
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    char buf[4];
+    assert(ustr_encode_utf8(buf, cases[i].cp) == cases[i].size);
+    char* s = ustr_new((size_t)cases[i].size, buf);
+    assert(s && ustr_size(s) == 1 && ustr_cp_at(s, 0) == cases[i].cp);
+    ustr_del(s);
+  }
+}
+
+static char* _from_file(const char* bytes, size_t size) {
+  FILE* f = tmpfile();
+  assert(f && fwrite(bytes, 1, size, f) == size);
+  char* s = ustr_from_file(f); // from the start, wherever the file is
+  fclose(f);
+  return s;
+}
+
+TEST(test_from_file) {
+  char* s = _from_file("a\0é", 4);
+  assert(ustr_bytesize(s) == 4 && ustr_size(s) == 3 && memcmp(s, "a\0é", 5) == 0);
+  ustr_del(s);
+  s = _from_file("", 0);
+  assert(s && ustr_size(s) == 0);
+  ustr_del(s);
+  assert(!_from_file("a\xff", 2));
 }
 
 int main(void) {
@@ -573,7 +641,6 @@ int main(void) {
 
   RUN(test_slice_ascii);
   RUN(test_slice_multibyte);
-  RUN(test_slice_negative);
   RUN(test_slice_empty);
   RUN(test_slice_bytes);
   RUN(test_offsets);
@@ -582,7 +649,9 @@ int main(void) {
   RUN(test_large_multibyte);
   RUN(test_large_mixed);
 
-  RUN(test_scalar_neon_consistency);
+  RUN(test_simd);
+  RUN(test_encode);
+  RUN(test_from_file);
 
   printf("all ok\n");
   return 0;

@@ -151,22 +151,22 @@ static void _terms(Gen* g) {
 }
 
 static void _hook_declarations(Gen* g) {
-  if (_hook_size(g) < HOOK_ID_BUILTIN_COUNT) {
+  if (_hook_size(g) < HOOK_ID_FIRST_USER) {
     return;
   }
   _template(g, "\n// --- Hooks: define these. `span` is the match ---\n\n");
-  for (int32_t hook_id = HOOK_ID_BUILTIN_COUNT; hook_id <= (int32_t)_hook_size(g); hook_id++) {
-    _template(g, "int32_t $_hook_");
+  for (int32_t hook_id = HOOK_ID_FIRST_USER; hook_id <= (int32_t)_hook_size(g); hook_id++) {
+    _template(g, "uint32_t $_hook_");
     fputs(symtab_get(&g->ps->vpa.hooks, hook_id), g->out);
     _template(g, "(void* data, @Span span);\n");
   }
 }
 
 static void _hook_dispatch(Gen* g) {
-  _template(g, "\nstatic int32_t _$_hook(void* data, int32_t hook_id, Span match) {\n"
+  _template(g, "\nstatic uint32_t _$_hook(void* data, int32_t hook_id, Span match) {\n"
                "  @Span span = {match.start, match.end};\n"
                "  switch (hook_id) {\n");
-  for (int32_t hook_id = HOOK_ID_BUILTIN_COUNT; hook_id <= (int32_t)_hook_size(g); hook_id++) {
+  for (int32_t hook_id = HOOK_ID_FIRST_USER; hook_id <= (int32_t)_hook_size(g); hook_id++) {
     fprintf(g->out, "  case %d:\n    return ", hook_id);
     _template(g, "$_hook_");
     fprintf(g->out, "%s(data, span);\n", symtab_get(&g->ps->vpa.hooks, hook_id));

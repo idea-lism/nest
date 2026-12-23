@@ -1,7 +1,9 @@
 #include "../src/darray.h"
 #include "../src/re.h"
 #include <assert.h>
+#include <ctype.h>
 #include <stdio.h>
+#include <string.h>
 
 #define TEST(name) static void name(void)
 #define RUN(name)                                                                                                      \
@@ -179,6 +181,65 @@ TEST(test_range_neg_double) {
   re_range_del(r);
 }
 
+// Against the definition: a codepoint is in it if it is there in either case.
+TEST(test_range_ic) {
+  const char* classes[] = {"", "a", "ac", "aceg", "xZ", "ACabcz", "@[`{", "AZaz", "B0c", "abyz", "MnOp"};
+  for (size_t i = 0; i < sizeof(classes) / sizeof(classes[0]); i++) {
+    for (int32_t negated = 0; negated < 2; negated++) {
+      ReRange* r = re_range_new();
+      for (const char* c = classes[i]; *c; c++) {
+        re_range_add(r, *c, *c);
+      }
+      if (negated) {
+        re_range_neg(r);
+      }
+      re_range_ic(r);
+      for (int32_t cp = 1; cp < 128; cp++) {
+        bool expected = strchr(classes[i], tolower(cp)) || strchr(classes[i], toupper(cp));
+        bool actual = false;
+        for (size_t j = 0; j < darray_size(r->ivs); j++) {
+          actual |= r->ivs[j].start <= cp && cp <= r->ivs[j].end;
+          assert(!j || r->ivs[j - 1].end + 1 < r->ivs[j].start); // sorted and merged
+        }
+        assert(actual == (expected != negated));
+      }
+      assert(r->negated == negated);
+      re_range_del(r);
+    }
+  }
+}
+
+// [^\{0}-\{10FFFF}] matches nothing
+TEST(test_empty_range) {
+  Aut* a = aut_new();
+  Re* re = re_new(a);
+  ReRange* r = re_range_new();
+  re_range_add(r, 0, 0x10FFFF);
+  re_range_neg(r);
+  re_append_range(re, r);
+  re_action(re, 1);
+  aut_optimize(a);
+  assert(aut_dfa_state_size(a) == 1);
+  re_range_del(r);
+  re_del(re);
+  aut_del(a);
+}
+
+TEST(test_escapes) {
+  const char* symbols = "bfnrtv";
+  const char* codepoints = "\b\f\n\r\t\v";
+  for (int32_t symbol = 0; symbol < 128; symbol++) {
+    const char* at = symbol ? strchr(symbols, symbol) : NULL;
+    assert(re_c_escape((char)symbol) == (at ? codepoints[at - symbols] : -1));
+  }
+  assert(re_hex_to_codepoint("0", 1) == 0);
+  assert(re_hex_to_codepoint("aF19", 4) == 0xaf19);
+  assert(re_hex_to_codepoint("41zz", 2) == 0x41);
+  assert(re_hex_to_codepoint("10FFFF", 6) == 0x10ffff);
+  assert(re_hex_to_codepoint("110000", 6) == -1);
+  assert(re_hex_to_codepoint("fffffffffffff", 13) == -1);
+}
+
 int main(void) {
   printf("test_re:\n");
   RUN(test_lifecycle);
@@ -198,6 +259,9 @@ int main(void) {
   RUN(test_range_neg_at_end);
   RUN(test_range_neg_multiple);
   RUN(test_range_neg_double);
+  RUN(test_range_ic);
+  RUN(test_empty_range);
+  RUN(test_escapes);
   printf("all ok\n");
   return 0;
 }

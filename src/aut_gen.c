@@ -84,7 +84,7 @@ static void _add_range(CodegenRanges* ranges, int32_t last, MIR_label_t target) 
 }
 
 static void _add_states(Gen* g) {
-  DfaTrans* transitions = g->merged.aut->dfa_trans;
+  DfaTransitions transitions = g->merged.aut->dfa_trans;
   size_t trans_size = darray_size(transitions);
   size_t trans = 0;
   for (int32_t id = 0; id < (int32_t)darray_size(g->states); id++) {
@@ -242,7 +242,7 @@ MIR_item_t aut_gen(MIR_context_t ctx, const AutInput* inputs, size_t input_size,
       .edges = darray_new(sizeof(Edge), 0),
       .done = MIR_new_label(ctx),
   };
-  g.states = darray_new(sizeof(State), (size_t)aut_dfa_nstates(g.merged.aut));
+  g.states = darray_new(sizeof(State), (size_t)aut_dfa_state_size(g.merged.aut));
   MIR_type_t ret = MIR_T_I64;
   MIR_var_t args[] = {{MIR_T_I64, "lexer", 0}, {MIR_T_I64, "input", 0}};
   g.func = MIR_new_func_arr(ctx, name, 1, &ret, 2, args);

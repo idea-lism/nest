@@ -45,6 +45,7 @@ def read(path)
   return text unless $is_static
   return text.gsub(PROTOTYPE, "static ") if path.end_with?(".h")
   names = text.scan(/^static [^;=]*?\b_(\w+)\(/).flatten.uniq
+  return text if names.empty?
   text.gsub(/\b_(#{names.join('|')})\b/) { "_#{File.basename(path, '.c')}_#{$1}" }
 end
 

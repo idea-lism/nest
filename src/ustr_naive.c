@@ -18,47 +18,18 @@ int32_t ustr_size_naive(const char* s) {
   return count;
 }
 
-char* ustr_slice_naive(const char* s, int32_t start, int32_t end) {
+UstrByteSlice ustr_slice_bytes_naive(const char* s, int32_t cp_start, int32_t cp_end) {
   int32_t size = _bytesize(s);
-  int32_t cplen = ustr_size_naive(s);
   const uint8_t* marks = _marks(s, size);
-
-  if (start < 0) {
-    start += cplen;
-  }
-  if (end < 0) {
-    end += cplen;
-  }
-  if (start < 0) {
-    start = 0;
-  }
-  if (end > cplen) {
-    end = cplen;
-  }
-  if (start >= end) {
-    return ustr_new(0, "");
-  }
-
   int32_t cp = 0;
-  int32_t byte_start = -1, byte_end = -1;
-  for (int32_t i = 0; i <= size && cp <= end; i++) {
-    int is_mark = (i < size) && (marks[i / 8] & (1u << (i % 8)));
-    if (is_mark) {
-      if (cp == start) {
-        byte_start = i;
-      }
-      if (cp == end) {
-        byte_end = i;
-      }
+  int32_t byte_start = size;
+  int32_t byte_end = size;
+  for (int32_t i = 0; i < size; i++) {
+    if (marks[i / 8] & (1u << (i % 8))) {
+      byte_start = cp == cp_start ? i : byte_start;
+      byte_end = cp == cp_end ? i : byte_end;
       cp++;
     }
   }
-  if (byte_start < 0) {
-    return ustr_new(0, "");
-  }
-  if (byte_end < 0) {
-    byte_end = size;
-  }
-
-  return ustr_new((size_t)(byte_end - byte_start), s + byte_start);
+  return (UstrByteSlice){.s = s + byte_start, .size = byte_end > byte_start ? byte_end - byte_start : 0};
 }

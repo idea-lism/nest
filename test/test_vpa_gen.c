@@ -1,5 +1,6 @@
 #include "../build/subprocess.h"
 #include "../src/codegen.h"
+#include "cc.h"
 #include "vpa_gen_runtime.h"
 #include "vpa_grammar.h"
 
@@ -17,7 +18,7 @@ static Compiled _compile(const char* src) {
   Compiled c = {.grammar = _read_grammar(src), .ctx = MIR_init()};
   c.input = _vpa_input(&c.grammar);
   c.code = _jit(c.ctx, &c.input);
-  c.code.hook = trace_hook;
+  c.code.hook = _trace_hook;
   return c;
 }
 
@@ -31,7 +32,7 @@ static void _del_compiled(Compiled* c) {
 
 static void _expect_with(const char* src, const char* text, int32_t* hook_result, const char* expected) {
   Compiled c = _compile(src);
-  trace_run(&c.code, text, hook_result);
+  _trace_run(&c.code, text, hook_result);
   if (strcmp(trace, expected) != 0) {
     printf("\n%s\non %s\nexpected %s\nactual   %s\n", src, text, expected, trace);
     exit(1);
@@ -148,7 +149,7 @@ static void test_end_of_main(void) {
   _expect("M! - ; >S ; EOF .end\nS! ( .begin ; ) .end .end a", "()a", "M[0,0]( S[0,1]( )[1,2] )[1,2] ");
 }
 
-static int32_t _count_hook(void* data, int32_t hook_id, Span span) {
+static uint32_t _count_hook(void* data, int32_t hook_id, Span span) {
   (void)hook_id;
   _trace("%d[%d,%d] ", (int)++*(int32_t*)data, span.start, span.end);
   return 1;
@@ -242,7 +243,7 @@ static uint64_t _ends(Reference* r, Pattern* pattern, int32_t start) {
 }
 
 static int32_t _reference_hook(Reference* r, int32_t hook_id) {
-  return trace_hook(NULL, hook_id, (Span){r->start, r->end});
+  return (int32_t)_trace_hook(NULL, hook_id, (Span){r->start, r->end});
 }
 
 static void _reference_step(Reference* r);
@@ -300,7 +301,7 @@ static void _reference_unit(Reference* r, int32_t unit, Scope* callee) {
   } else if (unit == -HOOK_ID_FAIL) {
     r->has_failed = true;
   } else {
-    int32_t letter = -unit - HOOK_ID_BUILTIN_COUNT;
+    int32_t letter = -unit - HOOK_ID_FIRST_USER;
     int32_t result = _reference_hook(r, -unit);
     for (int32_t i = 0; i < r->g->effect_size[letter]; i++) {
       if (result >> i & 1) {
@@ -428,7 +429,7 @@ static void test_random_grammars(void) {
       all_trial_sizes[0] += trial_sizes[0];
       all_trial_sizes[1] += trial_sizes[1];
       strcpy(expected, trace);
-      trace_run(&c.code, text, NULL);
+      _trace_run(&c.code, text, NULL);
       if (strcmp(trace, expected) != 0) {
         printf("\n%s\non %s\nexpected %s\nactual   %s\n", src, text, expected, trace);
         exit(1);
@@ -478,10 +479,10 @@ static void test_write_c(void) {
   MIR_finish(ctx);
   _del_input(&input);
   fprintf(out,
-          "static LexCode code = {lex_scan, lex_look, lex_act, lex_eof, trace_hook, %d};\n"
+          "static LexCode code = {lex_scan, lex_look, lex_act, lex_eof, _trace_hook, %d};\n"
           "static int argc_;\n"
           "static void check(const char* text, const char* expected) {\n"
-          "  trace_run(&code, text, argc_ > 1 ? &argc_ : NULL);\n"
+          "  _trace_run(&code, text, argc_ > 1 ? &argc_ : NULL);\n"
           "  if (strcmp(trace, expected) != 0) { printf(\"%%s\\nexpected %%s\\nactual   %%s\\n\", text, expected, "
           "trace); exit(1); }\n"
           "}\n"
@@ -492,7 +493,7 @@ static void test_write_c(void) {
     int32_t cps[MAX_INPUT_SIZE];
     char text[MAX_INPUT_SIZE * 4 + 1];
     _random_input(&seed, cps, text);
-    trace_run(&c.code, text, NULL);
+    _trace_run(&c.code, text, NULL);
     fprintf(out, "  check(\"%s\", \"%s\");\n", text, trace);
   }
   fprintf(out, "}\n");
@@ -501,7 +502,7 @@ static void test_write_c(void) {
 
   static char output[65536];
   const char* bin = BUILD_DIR "/generated_vpa";
-  const char* cc[] = {"cc",
+  const char* cc[] = {_cc(),
                       "-std=c23",
                       "-I.",
                       BUILD_DIR "/generated_vpa.c",

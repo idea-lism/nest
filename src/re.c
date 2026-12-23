@@ -58,7 +58,7 @@ void re_range_add(ReRange* range, int32_t start_cp, int32_t end_cp) {
 }
 
 void re_range_neg(ReRange* range) {
-  ReInterval* gaps = darray_new(sizeof(ReInterval), 0);
+  ReIntervals gaps = darray_new(sizeof(ReInterval), 0);
   int32_t pos = 0;
 
   for (size_t i = 0; i < darray_size(range->ivs); i++) {
@@ -84,10 +84,12 @@ void re_range_ic(ReRange* range) {
     re_range_neg(range);
   }
 
-  int32_t n = (int32_t)darray_size(range->ivs);
-  for (int32_t i = 0; i < n; i++) {
-    int32_t lo = range->ivs[i].start;
-    int32_t hi = range->ivs[i].end;
+  ReIntervals ivs = range->ivs;
+  range->ivs = NULL;
+  for (size_t i = 0; i < darray_size(ivs); i++) {
+    int32_t lo = ivs[i].start;
+    int32_t hi = ivs[i].end;
+    re_range_add(range, lo, hi);
     // if overlaps a-z, add A-Z counterpart
     if (lo <= 'z' && hi >= 'a') {
       int32_t clo = (lo > 'a' ? lo : 'a') - 32;
@@ -101,22 +103,26 @@ void re_range_ic(ReRange* range) {
       re_range_add(range, clo, chi);
     }
   }
+  darray_del(ivs);
 
   if (was_neg) {
     re_range_neg(range);
   }
 }
 
+typedef int32_t* States;
+
 typedef struct {
   int32_t start_state;
   int32_t cur_state;
-  int32_t* branch_ends;
+  States branch_ends;
 } GroupFrame;
+typedef GroupFrame* GroupFrames;
 
 struct Re {
   Aut* aut;
   int32_t next_state;
-  GroupFrame* stack;
+  GroupFrames stack;
 };
 
 static int32_t _alloc_state(Re* re) { return re->next_state++; }
@@ -161,31 +167,30 @@ void re_del(Re* re) {
   XFREE(re);
 }
 
-void re_append_ch(Re* re, int32_t codepoint, DebugInfo di) {
+void re_append_ch(Re* re, int32_t codepoint) {
   GroupFrame* f = _top(re);
   int32_t s = _alloc_state(re);
-  aut_transition(re->aut, (TransitionDef){f->cur_state, s, codepoint, codepoint}, di);
+  aut_transition(re->aut, (TransitionDef){f->cur_state, s, codepoint, codepoint});
   f->cur_state = s;
 }
 
-void re_append_ch_ic(Re* re, int32_t codepoint, DebugInfo di) {
+void re_append_ch_ic(Re* re, int32_t codepoint) {
   GroupFrame* f = _top(re);
   int32_t s = _alloc_state(re);
-  aut_transition(re->aut, (TransitionDef){f->cur_state, s, codepoint, codepoint}, di);
+  aut_transition(re->aut, (TransitionDef){f->cur_state, s, codepoint, codepoint});
   if (codepoint >= 'a' && codepoint <= 'z') {
-    aut_transition(re->aut, (TransitionDef){f->cur_state, s, codepoint - 32, codepoint - 32}, di);
+    aut_transition(re->aut, (TransitionDef){f->cur_state, s, codepoint - 32, codepoint - 32});
   } else if (codepoint >= 'A' && codepoint <= 'Z') {
-    aut_transition(re->aut, (TransitionDef){f->cur_state, s, codepoint + 32, codepoint + 32}, di);
+    aut_transition(re->aut, (TransitionDef){f->cur_state, s, codepoint + 32, codepoint + 32});
   }
   f->cur_state = s;
 }
 
-void re_append_range(Re* re, ReRange* range, DebugInfo di) {
-  assert(darray_size(range->ivs) > 0);
+void re_append_range(Re* re, ReRange* range) {
   GroupFrame* f = _top(re);
   int32_t s = _alloc_state(re);
   for (size_t i = 0; i < darray_size(range->ivs); i++) {
-    aut_transition(re->aut, (TransitionDef){f->cur_state, s, range->ivs[i].start, range->ivs[i].end}, di);
+    aut_transition(re->aut, (TransitionDef){f->cur_state, s, range->ivs[i].start, range->ivs[i].end});
   }
   f->cur_state = s;
 }
@@ -225,8 +230,6 @@ int32_t re_c_escape(char symbol) {
     return '\t';
   case 'r':
     return '\r';
-  case '0':
-    return '\0';
   case 'f':
     return '\f';
   case 'v':
@@ -300,9 +303,4 @@ void re_action(Re* re, int32_t action_id) {
 void re_loop_back(Re* re) {
   GroupFrame* f = _top(re);
   aut_epsilon(re->aut, f->cur_state, f->start_state);
-}
-
-int32_t re_cur_state(Re* re) {
-  GroupFrame* f = _top(re);
-  return f->cur_state;
 }

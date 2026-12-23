@@ -3,7 +3,6 @@
 #include "darray.h"
 #include "ll_intern.h"
 
-#include <ctype.h>
 #include <string.h>
 
 // In templates, `$` is the prefix and `@` the prefix in camel case.
@@ -172,6 +171,8 @@ typedef struct {
 } Slot;
 typedef Slot* Slots;
 
+typedef int32_t* Numbers;
+
 typedef struct {
   LlRules rules;
   Symtab* tokens;
@@ -182,10 +183,10 @@ typedef struct {
 
   // Of the current rule
   Symtab names;
-  int32_t* used;    // by name id: uses on the path so far
-  Slots slots;      // in source order
-  Symtab fields;    // names in the struct
-  int32_t* tag_ids; // in source order
+  Numbers used;    // by name id: uses on the path so far
+  Slots slots;     // in source order
+  Symtab fields;   // names in the struct
+  Numbers tag_ids; // in source order
   int32_t choice_bitsize;
 
   // While writing its getter
@@ -193,7 +194,6 @@ typedef struct {
   int32_t choice_at;
 } Gen;
 
-// Expand a template, `#` is the current rule's name in camel case.
 static void _template(Gen* g, const char* text) { codegen_template(g->out, g->prefix, text); }
 
 static void _struct_name(Gen* g, LlRule* rule) {
@@ -217,14 +217,14 @@ static void _add_slot(Gen* g, LlSymbol symbol) {
   darray_push(g->slots, slot);
 }
 
-static int32_t* _copy(int32_t* a) { return darray_concat(darray_new(sizeof(int32_t), 0), a); }
+static Numbers _copy(Numbers a) { return darray_concat(darray_new(sizeof(int32_t), 0), a); }
 
 static void _add_units(Gen* g, LlUnits units);
 
 // Every branch starts from the same uses, the highest ones go on.
 static void _add_group(Gen* g, LlUnit* unit) {
-  int32_t* before = _copy(g->used);
-  int32_t* after = _copy(g->used);
+  Numbers before = _copy(g->used);
+  Numbers after = _copy(g->used);
   size_t name_size = darray_size(g->used);
   g->choice_bitsize += ll_group_bitsize(unit);
   for (size_t i = 0; i < darray_size(unit->branches); i++) {
@@ -264,7 +264,6 @@ static void _open_rule(Gen* g, LlRule* rule) {
   symtab_init(&g->fields, 0);
   size_t name_size = darray_size(g->rules) + symtab_count(g->tokens);
   g->used = darray_new(sizeof(int32_t), name_size);
-  memset(g->used, 0, name_size * sizeof(int32_t));
   g->slots = darray_new(sizeof(Slot), 0);
   g->tag_ids = darray_new(sizeof(int32_t), 0);
   g->choice_bitsize = 0;

@@ -46,7 +46,7 @@ void codegen_camel(FILE* out, const char* name) {
   bool is_start = true;
   for (; *name; name++) {
     if (*name != '_') {
-      fputc(is_start ? toupper((unsigned char)*name) : *name, out);
+      fputc(is_start ? toupper((uint8_t)*name) : *name, out);
     }
     is_start = *name == '_';
   }

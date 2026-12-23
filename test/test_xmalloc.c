@@ -1,13 +1,12 @@
 // Test xmalloc traced leak detection
 // Strategy: write small C programs, compile+run them, verify stderr output.
-#include "../src/xmalloc.h"
-
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "../build/subprocess.h"
+#include "cc.h"
 
 #define TEST(name) static void name(void)
 #define RUN(name)                                                                                                      \
@@ -20,24 +19,19 @@
 
 // --- Helpers ---
 
-static const char* _build_dir(void) { return BUILD_DIR; }
+#define SRC_PATH BUILD_DIR "/test_xmalloc_prog.c"
+#define BIN_PATH BUILD_DIR "/test_xmalloc_prog"
 
 // Write source to file, compile, run, capture stderr. Returns malloc'd stderr string.
-static char* _run_program(const char* src, int* exit_code) {
-  char src_path[256], bin_path[256];
-  snprintf(src_path, sizeof(src_path), "%s/test_xmalloc_prog.c", _build_dir());
-  snprintf(bin_path, sizeof(bin_path), "%s/test_xmalloc_prog", _build_dir());
-
-  FILE* f = fopen(src_path, "w");
+static char* _run_with(const char* option, const char* src, int* exit_code) {
+  FILE* f = fopen(SRC_PATH, "w");
   assert(f);
   fputs(src, f);
   fclose(f);
 
   // Compile
-  char cmd[1024];
-  snprintf(cmd, sizeof(cmd), "cc -std=c23 -DXMALLOC_TRACE -I src -o %s %s src/xmalloc.c src/darray.c", bin_path,
-           src_path);
-  const char* compile_argv[] = {"sh", "-c", cmd, NULL};
+  const char* compile_argv[] = {_cc(),    "-std=c23", option,          "-I",           "src", "-o",
+                                BIN_PATH, SRC_PATH,   "src/xmalloc.c", "src/darray.c", NULL};
   struct subprocess_s proc;
   int ret = subprocess_create(compile_argv,
                               subprocess_option_combined_stdout_stderr | subprocess_option_search_user_path, &proc);
@@ -48,14 +42,14 @@ static char* _run_program(const char* src, int* exit_code) {
     char buf[4096];
     unsigned n = subprocess_read_stdout(&proc, buf, sizeof(buf) - 1);
     buf[n] = '\0';
-    fprintf(stderr, "compile failed: %s\n%s\n", cmd, buf);
+    fprintf(stderr, "compile failed: %s\n", buf);
     subprocess_destroy(&proc);
     abort();
   }
   subprocess_destroy(&proc);
 
   // Run, capture stderr
-  const char* run_argv[] = {bin_path, NULL};
+  const char* run_argv[] = {BIN_PATH, NULL};
   ret = subprocess_create(run_argv, subprocess_option_enable_async, &proc);
   assert(ret == 0);
   subprocess_join(&proc, exit_code);
@@ -78,24 +72,53 @@ static char* _run_program(const char* src, int* exit_code) {
   out[total] = '\0';
   subprocess_destroy(&proc);
 
-  remove(src_path);
-  remove(bin_path);
+  remove(SRC_PATH);
+  remove(BIN_PATH);
   return out;
 }
 
-// Count occurrences of needle in haystack
-__attribute__((unused)) static int _count_str(const char* haystack, const char* needle) {
-  int count = 0;
-  const char* p = haystack;
-  size_t nlen = strlen(needle);
-  while ((p = strstr(p, needle)) != NULL) {
-    count++;
-    p += nlen;
-  }
-  return count;
-}
+static char* _run_program(const char* src, int* exit_code) { return _run_with("-DXMALLOC_TRACE", src, exit_code); }
 
 // --- Tests ---
+
+// Out of memory: abort and say where, with and without traces
+TEST(test_oom) {
+  const char* calls[] = {"XMALLOC(SIZE_MAX / 2)", "XCALLOC(SIZE_MAX / 4, 2)", "XREALLOC(NULL, SIZE_MAX / 2)"};
+  for (size_t i = 0; i < sizeof(calls) / sizeof(calls[0]); i++) {
+    for (int32_t is_traced = 0; is_traced < 2; is_traced++) {
+      char src[512];
+      snprintf(src, sizeof(src),
+               "#include \"xmalloc.h\"\n#include <stdint.h>\nint main(void) {\n  void* volatile p = %s;\n"
+               "  return p == NULL;\n}\n",
+               calls[i]);
+      int ec;
+      char* err = _run_with(is_traced ? "-DXMALLOC_TRACE" : "-DNO_TRACE", src, &ec);
+      assert(ec != 0);
+      assert(strstr(err, "OOM in main:4"));
+      free(err);
+    }
+  }
+}
+
+// Each darray function reports the line that called it.
+TEST(test_darray_callers) {
+  const char* src = "#include \"darray.h\"\n"
+                    "int main(void) {\n"
+                    "  int* a = darray_new(4, 1);\n"
+                    "  a = darray_grow(a, 100);\n"
+                    "  int* b = darray_new(4, 100);\n"
+                    "  b = darray_concat(b, a);\n"
+                    "  int* c = darray_new(4, 4);\n"
+                    "  c = darray_insert(c, 0, a);\n"
+                    "  return 0;\n"
+                    "}\n";
+  int ec;
+  char* err = _run_program(src, &ec);
+  assert(ec == 0);
+  assert(strstr(err, "main:4\n") && strstr(err, "main:6\n") && strstr(err, "main:8\n"));
+  assert(strstr(err, "3 leak(s) detected"));
+  free(err);
+}
 
 TEST(test_no_leak) {
   const char* src = "#include \"xmalloc.h\"\n"
@@ -224,7 +247,7 @@ TEST(test_caller_name_from_function) {
 }
 
 TEST(test_many_allocs_trigger_expand) {
-  // Allocate >4096 pointers to force hash table expansion (initial cap=1024, probe limit=4)
+  // Allocate >4096 pointers to force hash table expansion (initial cap=1024)
   const char* src = "#include \"xmalloc.h\"\n"
                     "#include <stddef.h>\n"
                     "#define N 5000\n"
@@ -289,7 +312,7 @@ TEST(test_free_null_safe) {
 }
 
 TEST(test_alloc_free_cycle) {
-  // Repeated alloc/free to same variable — stress probe slots
+  // Repeated alloc/free to same variable
   const char* src = "#include \"xmalloc.h\"\n"
                     "int main(void) {\n"
                     "  for (int i = 0; i < 10000; i++) {\n"
@@ -359,8 +382,10 @@ TEST(test_darray_grow_realloc_tracked) {
 }
 
 int main(void) {
-  printf("--- %s ---\n", _build_dir());
+  printf("--- %s ---\n", BUILD_DIR);
 
+  RUN(test_oom);
+  RUN(test_darray_callers);
   RUN(test_no_leak);
   RUN(test_single_leak);
   RUN(test_multiple_leaks);

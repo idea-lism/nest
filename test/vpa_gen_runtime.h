@@ -54,12 +54,12 @@ void ll_reuse(LlParser* p, int32_t scope_id, Span leader, TreeChild child) {
 }
 
 // Returns *user, or something from 0 to 3.
-static int32_t trace_hook(void* user, int32_t hook_id, Span span) {
+static uint32_t _trace_hook(void* user, int32_t hook_id, Span span) {
   _trace(".%c[%d,%d] ", 'a' + hook_id - 4, span.start, span.end);
-  return user ? *(int32_t*)user : (span.start * 3 + span.end * 5 + hook_id) % 4;
+  return (uint32_t)(user ? *(int32_t*)user : (span.start * 3 + span.end * 5 + hook_id) % 4);
 }
 
-static void trace_run(const LexCode* code, const char* text, void* user) {
+static void _trace_run(const LexCode* code, const char* text, void* user) {
   trace_size = 0;
   trace[0] = 0;
   char* s = ustr_new(strlen(text), text);

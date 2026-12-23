@@ -4,19 +4,26 @@
 #include "darray.h"
 #include "re.h"
 
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+typedef struct {
+  VpaActionUnits action_units; // not owned
+  VpaLookahead lookahead;      // not owned
+  int32_t begin_scope_id;      // target of .begin, -1 if none
+} Action;
 typedef Action* Actions;
 
 typedef AutInput* AutInputs;
+typedef int32_t* ActionIds;
+typedef MIR_label_t* Labels;
 
 typedef struct {
   MIR_context_t ctx;
   VpaGenInput* input;
-  Actions actions;
-  AutInputs inputs; // of scopes, then of lookaheads
+  Actions actions;       // by action id, entry 0 is not used
+  ActionIds eof_actions; // by scope, 0 = none
+  AutInputs inputs;      // of scopes, then of lookaheads
   MIR_item_t dfa_proto;
   MIR_item_t dfa;
 
@@ -84,7 +91,7 @@ static int32_t _add_action(Gen* g, VpaUnit* unit, int32_t begin_scope_id) {
   return (int32_t)darray_size(g->actions) - 1;
 }
 
-static void _add_input(Gen* g, Aut* aut, Re* re, int32_t* action_ids) {
+static void _add_input(Gen* g, Aut* aut, Re* re, ActionIds action_ids) {
   re_del(re);
   aut_optimize(aut);
   AutInput input = {aut, action_ids};
@@ -92,16 +99,17 @@ static void _add_input(Gen* g, Aut* aut, Re* re, int32_t* action_ids) {
 }
 
 // The union of the lines. A scope call is the leader of the callee, with its actions.
-static void _add_scope(Gen* g, VpaScope* scope) {
+static void _add_scope(Gen* g, size_t scope_at) {
+  VpaScope* scope = &g->input->scopes[scope_at];
   Aut* aut = aut_new();
   Re* re = re_new(aut);
-  int32_t* action_ids = darray_new(sizeof(int32_t), 1); // by line, the first match wins
+  ActionIds action_ids = darray_new(sizeof(int32_t), 1); // by line, the first match wins
   action_ids[0] = 0;
   re_lparen(re);
   for (size_t i = 0; i < darray_size(scope->children); i++) {
     VpaUnit* unit = &scope->children[i];
     if (unit->kind == VPA_EOF) {
-      scope->eof_action = _add_action(g, unit, -1);
+      g->eof_actions[scope_at] = _add_action(g, unit, -1);
       continue;
     }
     int32_t begin_scope_id = -1;
@@ -156,9 +164,9 @@ static int _compare_ranges(const void* a, const void* b) {
 }
 
 // One label per scope, in the order of the scopes.
-static MIR_label_t* _branch_by_scope(Gen* g) {
+static Labels _branch_by_scope(Gen* g) {
   size_t scope_size = darray_size(g->input->scopes);
-  MIR_label_t* labels = darray_new(sizeof(MIR_label_t), scope_size);
+  Labels labels = darray_new(sizeof(MIR_label_t), scope_size);
   CodegenRanges ranges = darray_new(sizeof(CodegenRange), scope_size);
   for (size_t i = 0; i < scope_size; i++) {
     labels[i] = MIR_new_label(g->ctx);
@@ -177,7 +185,7 @@ static void _call_dfa(Gen* g, size_t input) {
 
 static MIR_item_t _scan(Gen* g) {
   _open_func(g, "lex_scan", 1);
-  MIR_label_t* labels = _branch_by_scope(g);
+  Labels labels = _branch_by_scope(g);
   for (size_t i = 0; i < darray_size(labels); i++) {
     _emit(g, labels[i]);
     _call_dfa(g, i);
@@ -189,10 +197,10 @@ static MIR_item_t _scan(Gen* g) {
 
 static MIR_item_t _eof(Gen* g) {
   _open_func(g, "lex_eof", 1);
-  MIR_label_t* labels = _branch_by_scope(g);
+  Labels labels = _branch_by_scope(g);
   for (size_t i = 0; i < darray_size(labels); i++) {
     _emit(g, labels[i]);
-    _emit(g, MIR_new_ret_insn(g->ctx, 1, _int(g, g->input->scopes[i].eof_action)));
+    _emit(g, MIR_new_ret_insn(g->ctx, 1, _int(g, g->eof_actions[i])));
   }
   darray_del(labels);
   return _close_func(g);
@@ -336,8 +344,11 @@ static MIR_item_t _act(Gen* g, Callees* c) {
 }
 
 VpaFuncs vpa_gen(MIR_context_t ctx, VpaGenInput* input) {
-  Gen g = {
-      .ctx = ctx, .input = input, .actions = darray_new(sizeof(Action), 1), .inputs = darray_new(sizeof(AutInput), 0)};
+  Gen g = {.ctx = ctx,
+           .input = input,
+           .actions = darray_new(sizeof(Action), 1),
+           .eof_actions = darray_new(sizeof(int32_t), darray_size(input->scopes)),
+           .inputs = darray_new(sizeof(AutInput), 0)};
   g.actions[0] = (Action){.begin_scope_id = -1};
   g.dfa_proto = _proto(ctx, "p_lex_dfa", 1, 2);
   Callees c = {
@@ -354,7 +365,7 @@ VpaFuncs vpa_gen(MIR_context_t ctx, VpaGenInput* input) {
   };
 
   for (size_t i = 0; i < darray_size(input->scopes); i++) {
-    _add_scope(&g, &input->scopes[i]);
+    _add_scope(&g, i);
   }
   for (size_t i = 0; i < darray_size(g.actions); i++) {
     if (g.actions[i].lookahead.re) {
@@ -370,10 +381,11 @@ VpaFuncs vpa_gen(MIR_context_t ctx, VpaGenInput* input) {
   };
   for (size_t i = 0; i < darray_size(g.inputs); i++) {
     aut_del(g.inputs[i].aut);
-    darray_del((int32_t*)g.inputs[i].action_ids);
+    darray_del((ActionIds)g.inputs[i].action_ids);
   }
   darray_del(g.inputs);
   darray_del(g.actions);
+  darray_del(g.eof_actions);
   return funcs;
 }
 

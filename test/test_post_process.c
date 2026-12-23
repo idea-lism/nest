@@ -90,6 +90,8 @@ static void test_macro_errors(void) {
       {"[[vpa]]\nmain = {\n  /a/ @a\n  EOF .end\n}\n*x = {\n  *y\n}" LL, "7:3: undefined macro *y"},
       {"[[vpa]]\nmain = {\n  *x\n}\nx = 'a' .begin {\n  'b' .end\n}" LL, "3:3: undefined macro *x"},
       {"[[vpa]]\nmain = {\n  *x\n}\n*x = {\n  *x\n}" LL, "6:3: macro *x contains itself"},
+      {"[[vpa]]\nmain = {\n  *x\n  EOF .end\n}\n*x = {\n  /a/ @a\n}\n*x = {\n  /b/ @b\n}" LL,
+       "9:1: macro *x is already defined"},
       {"[[vpa]]\nmain = {\n  *x\n}\n*x = {\n  *y\n}\n*y = {\n  *z\n}\n*z = {\n  *y\n}" LL,
        "12:3: macro *y contains itself"},
   };
@@ -131,6 +133,27 @@ static void test_tags(void) {
       {VPA ABC "main = [\n  @a : if\n]", "13:3: tag if is a C keyword, add another tag"},
       {VPA ABC "main = [\n  int\n]\nint = @a", "13:3: tag int is a C keyword, add another tag"},
       {VPA ABC "main = [\n  @a\n  'x' @b\n]", "14:3: a branch that starts with a string needs a tag"},
+  };
+  EXPECT_ALL(cases);
+}
+
+static void test_c_names(void) {
+#define TOKENS "*t = {\n  /a/ @a\n  /b/ @b\n}\n[[ll]]\n" // rules start at line 11
+  static const Case cases[] = {
+      {VPA TOKENS "main = foo_bar fooBar\nfoo_bar = @a\nfooBar = @b",
+       "13:1: rules fooBar and foo_bar have the same name in C, rename one"},
+      {VPA TOKENS "main = foo__bar _foo_Bar\n_foo_Bar = @a\nfoo__bar = @b",
+       "13:1: rules foo__bar and _foo_Bar have the same name in C, rename one"},
+      {VPA TOKENS "main = foobar fooBar foo_barr\nfoobar = @a\nfooBar = @b\nfoo_barr = @a", NULL}, // Foobar, FooBar
+      {VPA TOKENS "main = tree\ntree = @a @b", "12:1: rule tree has the name of a type in the header, rename it"},
+      {VPA TOKENS "main = error_kind\nerror_kind = @a @b",
+       "12:1: rule error_kind has the name of a type in the header, rename it"},
+      {VPA TOKENS "main = is\nis = @a @b", "11:8: is holds the tags in C, rename it"},
+      {VPA "*t = {\n  /a/ @a\n  /b/ @is\n}\n[[ll]]\nmain = @a [\n  @is\n]", "12:3: is holds the tags in C, rename it"},
+      // scopes: SCOPE_FOOBAR
+      {"[[vpa]]\nmain = {\n  foobar\n  fooBar\n  EOF .end\n}\nfoobar = 'a' .begin {\n  'b' .end\n}\n"
+       "fooBar = 'b' .begin {\n  'b' .end\n}\n[[ll]]\nmain = foobar fooBar\nfoobar = sorry\nfooBar = sorry",
+       "10:1: scopes fooBar and foobar have the same name in C, rename one"},
   };
   EXPECT_ALL(cases);
 }
@@ -178,7 +201,7 @@ static void test_prefixes(void) {
     snprintf(src, sizeof(src), VPA ABC "main = p r @a @b @c\nr = @a\np = [\n  %s\n]\n", shapes[i].branches);
     ParseState ps;
     char* s = ustr_new(strlen(src), src);
-    assert(parse_nest(&ps, s) && pp_auto_tag_branches(&ps));
+    assert(parse_nest(&ps, s) && pp_inline_macros(&ps) && pp_auto_tag_branches(&ps));
     ustr_del(s);
     pp_extract_prefixes(&ps);
     char shape[256] = "";
@@ -301,6 +324,10 @@ static void test_ll1(void) {
       {VPA ABC "main = x* @c\nx = @a? @b?", "12:8: rule main: left recursion, it can get back here without a token"},
       {VPA ABC "main = x*<y> @c\nx = @a?\ny = @b?", "12:8: rule main: both sides of the interlace can be empty"},
       {VPA ABC "main = x @b @c\nx = @a x", "13:1: rule x can never finish"},
+      {VPA ABC "main = x @c\nx = @a y\ny = @b x", "13:1: rule x can never finish"},
+      {"[[vpa]]\nmain = {\n  s\n  EOF .end\n}\ns = '(' .begin {\n  s\n  ')' .end\n}\n[[ll]]\nmain = s\ns = s",
+       "12:1: rule s can never finish"},
+      {VPA ABC "main = x @a @b @c\nx = [\n  @a\n  : none\n]", "13:5: rule x: @a can go two ways here"}, // FOLLOW
       {VPA ABC "main = @a @b @c\nx = @a", "13:1: rule x is not reachable from main"},
   };
   EXPECT_ALL(cases);
@@ -418,14 +445,14 @@ static void test_scopes(void) {
 static void test_recursive_trials(void) {
   static const struct {
     const char* src;
-    bool is_recursive; // t
+    const char* recursive; // first letters of these scopes
   } cases[] = {
-      {TRY "t = {\n  ')' .end\n}" S_LL, false},
-      {TRY "t = {\n  '(' &u\n  ')' .end\n}\nu = {\n  ')' .end\n}" S_LL, false}, // two deep, not more
-      {TRY "t = {\n  '(' &t\n  ')' .end\n}" S_LL, true},
-      {TRY "t = {\n  s\n  ')' .end\n}" S_LL, true}, // by the leader of s
-      {TRY "t = {\n  '(' !u\n  ')' .end\n}\nu = {\n  s\n  ')' .end\n}" S_LL, true},
-      {TRY "t = {\n  u\n  ')' .end\n}\nu = 'u' .begin {\n  u\n  ')' .end\n}" S_LL, false}, // scopes may
+      {TRY "t = {\n  ')' .end\n}" S_LL, ""},
+      {TRY "t = {\n  '(' &u\n  ')' .end\n}\nu = {\n  ')' .end\n}" S_LL, ""}, // two deep, not more
+      {TRY "t = {\n  '(' &t\n  ')' .end\n}" S_LL, "t"},
+      {TRY "t = {\n  s\n  ')' .end\n}" S_LL, "t"}, // by the leader of s
+      {TRY "t = {\n  '(' !u\n  ')' .end\n}\nu = {\n  s\n  ')' .end\n}" S_LL, "tu"},
+      {TRY "t = {\n  u\n  ')' .end\n}\nu = 'u' .begin {\n  u\n  ')' .end\n}" S_LL, ""}, // scopes may
   };
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
     ParseState ps;
@@ -433,8 +460,8 @@ static void test_recursive_trials(void) {
     assert(parse_nest(&ps, src) && post_process(&ps));
     for (size_t j = 0; j < darray_size(ps.vpa.scopes); j++) {
       VpaScope* scope = &ps.vpa.scopes[j];
-      bool expected = cases[i].is_recursive && scope->name[0] == 't';
-      if (pp_is_recursive_trial(&ps, scope) != expected && scope->name[0] != 'u') {
+      bool expected = strchr(cases[i].recursive, scope->name[0]);
+      if (pp_is_recursive_trial(&ps, scope) != expected) {
         printf("\n%s\nscope %s: expected %d\n", cases[i].src, scope->name, expected);
         exit(1);
       }
@@ -473,6 +500,10 @@ static void test_match_scopes(void) {
       {MAIN "s = '(' .begin {\n  'x' .fail @a\n  ')' .end\n}\n[[ll]]\nmain = s\ns = sorry", NULL},
       {MAIN "s = '(' .begin {\n  'x' .fail @a\n  ')' .end\n}\n[[ll]]\nmain = s\ns = @a",
        "12:1: rule s uses @a, but its scope never emits it"},
+      {MAIN "s = '(' .begin {\n  'x' .fail .end @a\n  ')' .end\n}\n[[ll]]\nmain = @a s\ns = sorry",
+       "11:1: rule main uses @a, but its scope never emits it"},
+      {MAIN "%effect .h = @a | .end\ns = '(' .begin {\n  'x' .fail .h\n  ')' .end\n}\n[[ll]]\nmain = s\ns = @a",
+       "13:1: rule s uses @a, but its scope never emits it"},
       // a scope without a rule is part of the scope around it, also when they call each other
       {MAIN "s = '(' .begin {\n  t\n  ')' .end\n}\nt = '[' @a .begin @b {\n  'c' @c\n  t\n  s\n  ']' .end @d\n}\n"
             "[[ll]]\nmain = s\ns = @a? @b? @c? s? @d?",
@@ -556,6 +587,7 @@ int main(void) {
   RUN(test_inline_macros);
   RUN(test_macro_errors);
   RUN(test_tags);
+  RUN(test_c_names);
   RUN(test_prefixes);
   RUN(test_random_prefixes);
   RUN(test_ll_rules);

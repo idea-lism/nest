@@ -2,6 +2,7 @@
 
 #include "aut.h"
 
+#include <stdbool.h>
 #include <stddef.h>
 
 // The automaton: built by aut.c, turned into code by aut_gen.c.
@@ -11,8 +12,6 @@ typedef struct {
   int32_t to;
   int32_t cp_start;
   int32_t cp_end;
-  int32_t line;
-  int32_t col;
 } NfaTrans;
 
 typedef struct {
@@ -33,21 +32,26 @@ typedef struct {
   Accept accept;
 } DfaTrans;
 
+typedef int32_t* Numbers;
+typedef NfaTrans* NfaTransitions;
+typedef EpsTrans* EpsTransitions;
+typedef NfaAction* NfaActions;
+typedef DfaTrans* DfaTransitions;
+
 struct Aut {
-  NfaTrans* nfa_trans;
-  EpsTrans* eps_trans;
-  NfaAction* nfa_actions;
-  int32_t* conditional_actions; // ascending; index = bit in Accept.conditionals
+  NfaTransitions nfa_trans;
+  EpsTransitions eps_trans;
+  NfaActions nfa_actions;
+  Numbers conditional_actions; // ascending; index = bit in Accept.conditionals
   int32_t max_state;
   int32_t dfa_state_size;
-  DfaTrans* dfa_trans;   // darray, by (from, cp_start)
-  Accept initial_accept; // the empty match, transitions carry the rest
+  DfaTransitions dfa_trans; // by (from, cp_start)
+  Accept initial_accept;    // the empty match, transitions carry the rest
 
-  int optimized;
+  bool is_optimized;
 };
 
 // Sets of numbers, each kept once.
-typedef int32_t* Numbers; // darray
 typedef struct {
   Numbers numbers; // of all sets
   Numbers starts;  // by set, and the end of the last one
@@ -58,11 +62,12 @@ typedef struct {
   int32_t state;
   int32_t accept_id; // of the empty match
 } AutStart;
+typedef AutStart* AutStarts;
 
 // Several automata as one, equal states are shared.
 typedef struct {
   Aut* aut;         // has accept ids as action ids
-  AutStart* starts; // darray, by input
+  AutStarts starts; // by input
   Sets accepts; // by accept id: the action ids to try in order, the last one is unconditional. {0} = none, its id is 0.
 } MergedAut;
 

@@ -1,5 +1,6 @@
 #include "../src/symtab.h"
 #include "../src/tree_gen.h"
+#include "cc.h"
 #include "ll_sentence.h"
 
 typedef struct {
@@ -39,8 +40,8 @@ static void _write_bytes(FILE* out, Tree* tree) {
 
 static void _cc_and_run(const char* src, const char* other_src, const char* bin) {
   static char output[MAX_TEXT_SIZE];
-  const char* cc[] = {"cc", "-std=c23", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-I", ".",
-                      "-o", bin,        src,     other_src, NULL};
+  const char* cc[] = {_cc(), "-std=c23", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-I", ".",
+                      "-o",  bin,        src,     other_src, NULL};
   assert(_run_process(cc, output, sizeof(output)) == 0);
   assert(_run_process((const char*[]){bin, NULL}, output, sizeof(output)) == 0);
 }

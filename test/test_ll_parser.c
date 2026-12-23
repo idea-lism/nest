@@ -1,5 +1,6 @@
 #include "../src/codegen.h"
 #include "../src/ll_parser.c" // checks the stack size
+#include "cc.h"
 #include "ll_decode.h"
 
 // --- Tests ---
@@ -275,7 +276,7 @@ static void _expect_expected(const char* src, const char* input, const char* exp
 }
 
 static void test_expected(void) {
-  _expect_expected("M!=[a|b]?c", "", "abc");
+  _expect_expected("M!=[a|b|]c", "", "abc");
   _expect_expected("M!=a+<b>", "a", ".b");
   _expect_expected("M!=A?c;A=ab?d*", "a", "bcd");
   _expect_expected("M!=A?c;A=ab?d*", "ax", "bcd"); // what could have come instead of the rejected term
@@ -327,7 +328,7 @@ static void test_write_c(void) {
 
   static char output[MAX_TEXT_SIZE];
   const char* bin = BUILD_DIR "/generated_ll";
-  const char* cc[] = {"cc",
+  const char* cc[] = {_cc(),
                       "-std=c23",
                       "-I.",
                       BUILD_DIR "/generated_ll.c",

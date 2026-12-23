@@ -2,7 +2,6 @@
 #include "../build/subprocess.h"
 
 #include <assert.h>
-#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -89,11 +88,11 @@ static const char* LISP = "[[vpa]]\n"
 static const char* WORDS = "[[vpa]]\nmain = {\n  /[^ ]+/ @word\n  ' '\n  EOF .end\n}\n[[ll]]\nmain = @word+\n";
 
 static const char* LISP_IMPL = "#define LISP_IMPLEMENTATION\n#include \"lisp.h\"\n";
-static const char* WORDS_IMPL = "#define WORDS_IMPLEMENTATION\n#include \"words.h\"\n";
+static const char* WORDS_IMPL = "#define MY_WORDS_IMPLEMENTATION\n#include \"my_words.h\"\n";
 
 static const char* USER =
     "#include \"lisp.h\"\n"
-    "#include \"words.h\"\n"
+    "#include \"my_words.h\"\n"
     "#include <assert.h>\n"
     "#include <stdio.h>\n"
     "#include <stdlib.h>\n"
@@ -106,13 +105,13 @@ static const char* USER =
     "  bool declares;\n"
     "} State;\n"
     "\n"
-    "int32_t lisp_hook_declare_next(void* data, LispSpan span) {\n"
+    "uint32_t lisp_hook_declare_next(void* data, LispSpan span) {\n"
     "  (void)span;\n"
     "  ((State*)data)->declares = true;\n"
     "  return 0;\n"
     "}\n"
     "\n"
-    "int32_t lisp_hook_check_type(void* data, LispSpan span) {\n"
+    "uint32_t lisp_hook_check_type(void* data, LispSpan span) {\n"
     "  State* s = data;\n"
     "  s->calls++;\n"
     "  int32_t bit = 1 << (*lisp_slice(s->text, span).s - 'a');\n"
@@ -228,17 +227,17 @@ static const char* USER =
     "  }\n"
     "  assert(escaped == 1);\n"
     "\n"
-    "  char* words = words_ustr_new(6, \"ab  cd\");\n"
-    "  WordsTree* words_tree = words_tree_new();\n"
-    "  WordsRef r = words_main_get(words_root(words_tree, words_parse(words_tree, words, "
-    "(WordsUser){0}))).word;\n"
-    "  assert(words_span(r).end == 2 && words_span(words_next(r)).start == 4);\n"
-    "  assert(words_slice(words, (WordsSpan){6, 6}).size == 0);\n"
-    "  words_tree_del(words_tree);\n"
-    "  words_ustr_del(words);\n"
+    "  char* words = my_words_ustr_new(6, \"ab  cd\");\n"
+    "  MyWordsTree* words_tree = my_words_tree_new();\n"
+    "  MyWordsRef r = my_words_main_get(my_words_root(words_tree, my_words_parse(words_tree, words, "
+    "(MyWordsUser){0}))).word;\n"
+    "  assert(my_words_span(r).end == 2 && my_words_span(my_words_next(r)).start == 4);\n"
+    "  assert(my_words_slice(words, (MyWordsSpan){6, 6}).size == 0);\n"
+    "  my_words_tree_del(words_tree);\n"
+    "  my_words_ustr_del(words);\n"
     "}\n";
 
-#define CC "cc -Wall -Wextra -Werror -Wpedantic -fsanitize=address,undefined "
+#define CC "${CC:-cc} -Wall -Wextra -Werror -Wpedantic -fsanitize=address,undefined "
 
 static void test_headers(void) {
   _write(DIR "/lisp.nest", LISP);
@@ -246,11 +245,12 @@ static void test_headers(void) {
   _write(DIR "/lisp.c", LISP_IMPL);
   _write(DIR "/words.c", WORDS_IMPL);
   _write(DIR "/user.c", USER);
-  _expect_ok("cd " DIR " && ../nest c lisp.nest -p lisp && ../nest c --prefix=words words.nest && "
+  _expect_ok("cd " DIR " && ../nest c lisp.nest -p lisp && ../nest c --prefix=my_words words.nest && "
              "" CC "-std=c23 lisp.c words.c user.c -o user && ./user");
   _expect_ok("cd " DIR " && " CC "-std=c11 -O2 lisp.c words.c user.c -o user11 && ./user11");
   // only the functions of the API are visible
-  _expect_ok("cd " DIR " && cc -std=c23 -c lisp.c -o lisp.o && nm -g lisp.o | grep ' [TDSBC] ' | grep -v ' _*lisp_' "
+  _expect_ok("cd " DIR
+             " && ${CC:-cc} -std=c23 -c lisp.c -o lisp.o && nm -g lisp.o | grep ' [TDSBC] ' | grep -v ' _*lisp_' "
              "> visible.txt; test ! -s visible.txt || { cat visible.txt; exit 1; }");
 }
 
@@ -260,13 +260,15 @@ static void test_bootstrap(void) {
          "static const char* text;\n"
          "static int32_t quote;\n"
          "static char at(BootSpan span) { return *boot_slice(text, span).s; }\n"
-         "int32_t boot_hook_set_quote(void* d, BootSpan s) { (void)d; quote = at(s); return 0; }\n"
-         "int32_t boot_hook_str_check_end(void* d, BootSpan s) { (void)d; return at(s) == quote ? 2 : 1; }\n"
-         "int32_t boot_hook_set_re_mode(void* d, BootSpan s) { (void)d; (void)s; return 0; }\n"
-         "int32_t boot_hook_set_cc_kind(void* d, BootSpan s) { (void)d; (void)s; return 0; }\n"
+         "uint32_t boot_hook_set_quote(void* d, BootSpan s) { (void)d; quote = at(s); return 0; }\n"
+         "uint32_t boot_hook_str_check_end(void* d, BootSpan s) { (void)d; return at(s) == quote ? 2 : 1; }\n"
+         "uint32_t boot_hook_set_re_mode(void* d, BootSpan s) { (void)d; (void)s; return 0; }\n"
+         "uint32_t boot_hook_set_cc_kind(void* d, BootSpan s) { (void)d; (void)s; return 0; }\n"
          "int main(int argc, char** argv) {\n"
          "  static char buf[1 << 20];\n"
-         "  size_t size = fread(buf, 1, sizeof(buf), fopen(argv[argc - 1], \"r\"));\n"
+         "  FILE* file = fopen(argv[argc - 1], \"r\");\n"
+         "  size_t size = fread(buf, 1, sizeof(buf), file);\n"
+         "  fclose(file);\n"
          "  char* s = boot_ustr_new(size, buf);\n"
          "  text = s;\n"
          "  BootTree* tree = boot_tree_new();\n"
@@ -279,14 +281,16 @@ static void test_bootstrap(void) {
          "    rules += !boot_ll_next_line_get(r).ll_rule.empty;\n"
          "  }\n"
          "  printf(\"%d errors, %d rules\\n\", error_size, rules + 1);\n"
+         "  boot_tree_del(tree);\n"
+         "  boot_ustr_del(s);\n"
          "}\n");
   _expect_ok("cd " DIR " && ../nest c ../../../specs/bootstrap.nest -p boot && " CC
              "-std=c23 boot.c -o boot && ./boot ../../../specs/bootstrap.nest");
-  assert(strcmp(output, "0 errors, 43 rules\n") == 0);
+  assert(strcmp(output, "0 errors, 45 rules\n") == 0);
   // the same by its %example lines
   _expect_ok("cd " DIR
              " && ../nest p ../../../specs/bootstrap.nest < ../../../specs/bootstrap.nest | grep -c '^ *ll_rule$'");
-  assert(strcmp(output, "43\n") == 0);
+  assert(strcmp(output, "45\n") == 0);
 }
 
 // --- nest p ---
@@ -302,7 +306,7 @@ static void _expect_output(const char* script, const char* expected) {
 #define HOOK_GRAMMAR(examples)                                                                                         \
   "[[vpa]]\n"                                                                                                          \
   "main = {\n"                                                                                                         \
-  "  /\\w+/ &.is_type @type\n"                                                                                         \
+  "  /[\\w\\{e9}]+/ &.is_type @type\n"                                                                                 \
   "  /\\w+/ !.is_known .note @other\n"                                                                                 \
   "  /\\w+/ @name\n"                                                                                                   \
   "  /[\\-=>]+/ .split\n"                                                                                              \
@@ -322,6 +326,7 @@ static void test_examples_for_hooks(void) {
 #define RUN_HOOKS(text) "printf -- '" text "' | " DIR "/../nest p " DIR "/hooks.nest"
   _expect_output(RUN_HOOKS("int x"), "main\n  item\n    @type\n  item\n    @name\n");
   _expect_output(RUN_HOOKS("in ints"), "main\n  item\n    @other\n  item\n    @other\n");
+  _expect_output(RUN_HOOKS("caf\\303\\251"), "main\n  item\n    @type\n");
   _expect_output(RUN_HOOKS("->"), "main\n  item\n    @minus\n  item\n    @more\n");    // in the order of %effect
   _expect_output(RUN_HOOKS("x -- x"), "main\n  item\n    @name\n  item\n    @name\n"); // no example: nothing happens
   _expect_error(RUN_HOOKS("x\\n ="), "2:2: token error\n");
@@ -332,6 +337,39 @@ static void test_examples_for_hooks(void) {
   _expect_error("printf '\\377' | " DIR "/../nest p " DIR "/words.nest", "stdin: invalid UTF-8 at byte 0");
 }
 
+// 32 effects, a hook can choose each of them: in `nest p` and in C
+static void test_all_effects(void) {
+  char src[4096] = "[[vpa]]\nmain = {\n  /\\w/ .pick\n  EOF .end\n}\n%effect .pick = @t0";
+  char* p = src + strlen(src);
+  for (int32_t i = 1; i < 32; i++) {
+    p += sprintf(p, " | @t%d", i);
+  }
+  p += sprintf(p, "\n%%example 'a' .pick = @t0\n%%example 'b' .pick = @t30\n%%example 'c' .pick = @t31 | @t1\n"
+                  "[[ll]]\nmain = item*\nitem = [\n");
+  for (int32_t i = 0; i < 32; i++) {
+    p += sprintf(p, "  @t%d\n", i);
+  }
+  sprintf(p, "]\n");
+  _write(DIR "/effects.nest", src);
+#define TREE_OF_ABC "main\n  item\n    @t0\n  item\n    @t30\n  item\n    @t1\n  item\n    @t31\n"
+  _expect_output("printf abc | " DIR "/../nest p " DIR "/effects.nest", TREE_OF_ABC);
+
+  _write(DIR "/effects.c", "#define FX_IMPLEMENTATION\n#define FX_MAIN\n#include \"fx.h\"\n"
+                           "uint32_t fx_hook_pick(void* data, FxSpan span) {\n"
+                           "  (void)data;\n"
+                           "  return (uint32_t[]){UINT32_C(1), UINT32_C(1) << 30, UINT32_C(1) << 31 | 2}[span.start];\n"
+                           "}\n");
+  _expect_ok("cd " DIR " && ../nest c effects.nest -p fx && " CC "-std=c23 effects.c -o effects");
+  _expect_output("cd " DIR " && printf abc > abc.txt && ./effects abc.txt",
+                 "------\n@t0 \"a\"\n@t30 \"b\"\n@t1 \"c\"\n@t31 \"c\"\n------\n" TREE_OF_ABC);
+
+  // the errors of <PREFIX>_MAIN
+  _expect_error("cd " DIR " && ./effects", "usage: ./effects <file>");
+  _expect_error("cd " DIR " && ./effects none.txt", "none.txt: No such file");
+  _expect_error("cd " DIR " && printf '\\377' > bad.txt && ./effects bad.txt", "invalid UTF-8 at byte 0");
+  assert(!strstr(output, "usage"));
+}
+
 static void test_warnings(void) {
   _write(DIR "/trial.nest", "[[vpa]]\nmain = {\n  /a/ &t @a\n  /./ @b\n  EOF .end\n}\n"
                             "t = {\n  /a/ &t\n  /b/ .end\n}\n[[ll]]\nmain = item*\nitem = [\n  @a\n  @b\n]\n");
@@ -339,6 +377,8 @@ static void test_warnings(void) {
   "/trial.nest:7:1: warning: the trial of scope t can start itself again, nested ones may take exponential time\n"
   _expect_ok(DIR "/../nest v " DIR "/trial.nest");
   assert(strcmp(output, DIR WARNING) == 0);
+  _expect_ok("cd " DIR " && ../nest c trial.nest -p trial");
+  assert(strcmp(output, &WARNING[1]) == 0);
   _expect_output("printf ab | " DIR "/../nest p " DIR "/trial.nest",
                  DIR WARNING "main\n  item\n    @a\n  item\n    @b\n");
 }
@@ -373,7 +413,9 @@ static void test_lex(void) {
   _expect_tokens("[^a]b", "--mode=i", "cBAb", "1:3: token error\n1 \"cB\"\n");
   _expect_tokens(".", "", "\\303\\251", "1 \"\303\251\"\n");
   _expect_error("echo b | " DIR "/../nest l " DIR "/defs.txt", "1:2: token error"); // the exit code
-  _expect_tokens("\\{41}\\/[\\/\\-]", "", "A/-", "1 \"A/-\"\n");                    // the syntax of grammars
+  _expect_tokens("a+\r\n\r\nb", "", "aab", "1 \"aa\"\n2 \"b\"\n");                  // CRLF
+  _expect_tokens("a\r\n(", "", "a", DIR "/defs.txt:2:2: expected a character, class or group\n");
+  _expect_tokens("\\{41}\\/[\\/\\-]", "", "A/-", "1 \"A/-\"\n"); // the syntax of grammars
   _expect_tokens("a\n\n (a", "", "a", DIR "/defs.txt:3:4: expected ')'\n");
   _expect_tokens("a)b", "", "a", DIR "/defs.txt:1:2: expected the end of the line\n");
   _expect_tokens("a/b", "", "a", DIR "/defs.txt:1:2: a slash is written \\/\n");
@@ -415,6 +457,9 @@ static void test_errors(void) {
   _expect_ok("cd " DIR " && ../nest v lisp.nest");
   assert(!output[0]);
   _expect_error("cd " DIR " && ../nest v none.nest", "none.nest: No such file");
+  _expect_ok("cd " DIR " && cat lisp.nest | ../nest v /dev/stdin"); // a pipe
+  _expect_error("cd " DIR " && printf '\\377' > bad.nest && ../nest v bad.nest", "bad.nest: invalid UTF-8 at byte 0");
+  _expect_error("cd " DIR " && ../nest v .", ".: Is a directory");
   _expect_error("cd " DIR " && ../nest c lisp.nest", "usage:");
   _expect_error("cd " DIR " && ../nest c lisp.nest -p", "usage:");
   _expect_error("cd " DIR " && ../nest x lisp.nest", "usage:");
@@ -428,6 +473,9 @@ static void test_errors(void) {
   _expect_error("cd " DIR " && ../nest c lisp.nest -p a-b", "prefix must be");
   _expect_error("cd " DIR " && ../nest c lisp.nest -p ''", "prefix must be");
   _expect_error("cd " DIR " && ../nest c lisp.nest -p tree", "prefix name preserved");
+#define P16 "abcdefghijklmnop"
+  _expect_ok("cd " DIR " && ../nest c words.nest -p " P16 P16 P16 P16);
+  _expect_error("cd " DIR " && ../nest c words.nest -p " P16 P16 P16 P16 "q", "prefix must be");
 }
 
 int main(void) {
@@ -436,6 +484,7 @@ int main(void) {
   RUN(test_headers);
   RUN(test_bootstrap);
   RUN(test_examples_for_hooks);
+  RUN(test_all_effects);
   RUN(test_warnings);
   RUN(test_choices_of_other_branches);
   RUN(test_lex);

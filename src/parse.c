@@ -9,6 +9,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 typedef enum { IN_MAIN, IN_VPA, IN_SCOPE, IN_LL, IN_BRANCHES, IN_RE, IN_RE_LINE, IN_CHARCLASS, IN_STR } LexScope;
 
@@ -617,9 +618,9 @@ static ReIr _str(Parser* p) {
   return ir;
 }
 
-// The text of a string: a darray, no NUL at the end
-static char* _text(ReIr str) {
-  char* text = darray_new(sizeof(char), 0);
+// The text of a string, no NUL at the end
+static Bytes _text(ReIr str) {
+  Bytes text = darray_new(sizeof(char), 0);
   for (size_t i = 0; i < darray_size(str); i++) {
     char buf[4];
     int32_t size = ustr_encode_utf8(buf, str[i].start);
@@ -637,7 +638,7 @@ static int32_t _literal(Parser* p, ReIr str) {
       parse_error(p->ps, str[i].line, str[i].col, "a literal can't contain \\{0}");
     }
   }
-  char* text = _text(str);
+  Bytes text = _text(str);
   int32_t token_id = symtab_intern_f(&p->ps->vpa.tokens, "lit.%.*s", (int)darray_size(text), text);
   bitset_add_bit(p->ps->literals, (uint32_t)token_id);
   darray_del(text);
@@ -661,11 +662,25 @@ static ReIr _matcher(Parser* p) {
   return NULL;
 }
 
+// Token ids are enum constants in upper case, so names must differ in more than case.
+static int32_t _token_id(Parser* p, Token t) {
+  Symtab* tokens = &p->ps->vpa.tokens;
+  int32_t new_id = (int32_t)symtab_count(tokens) + 1;
+  int32_t token_id = _intern(tokens, t);
+  for (int32_t other = 1; token_id == new_id && other < new_id; other++) {
+    if (strcasecmp(symtab_get(tokens, other), symtab_get(tokens, token_id)) == 0) {
+      parse_error(p->ps, t.line, t.col, "@%s and @%s have the same name in C, rename one", symtab_get(tokens, token_id),
+                  symtab_get(tokens, other));
+    }
+  }
+  return token_id;
+}
+
 // An action unit, 0 if there is none
 static int32_t _action_unit(Parser* p) {
   Token t = p->token;
   if (_eat(p, T_TOK_ID)) {
-    return _intern(&p->ps->vpa.tokens, t);
+    return _token_id(p, t);
   }
   if (_eat(p, T_HOOK_ID)) {
     return -_intern(&p->ps->vpa.hooks, t);
@@ -683,7 +698,7 @@ static void _actions(Parser* p, VpaUnit* unit) {
 static int32_t _user_hook(Parser* p) {
   Token t = p->token;
   int32_t hook_id = t.kind == T_HOOK_ID ? _intern(&p->ps->vpa.hooks, t) : 0;
-  if (hook_id < HOOK_ID_BUILTIN_COUNT) {
+  if (hook_id < HOOK_ID_FIRST_USER) {
     _fail(p, "expected a user hook");
   }
   _next(p);
@@ -817,7 +832,7 @@ static VpaActionUnits _effects(Parser* p, const char* what) {
   do {
     Token t = p->token;
     int32_t effect = _action_unit(p);
-    if (!effect || effect <= -HOOK_ID_BUILTIN_COUNT) {
+    if (!effect || effect <= -HOOK_ID_FIRST_USER) {
       parse_error(p->ps, t.line, t.col, "expected %s", what);
     }
     darray_push(effects, effect);
@@ -836,6 +851,10 @@ static void _effect_spec(Parser* p) {
   }
   _expect(p, '=', "'='");
   decl.effects = _effects(p, "a @token, .begin, .end or .fail");
+  if (darray_size(decl.effects) > MAX_EFFECT_SIZE) {
+    parse_error(p->ps, name.line, name.col, "hook .%.*s has %zu effects, at most %d are allowed", name.name_size,
+                name.name, darray_size(decl.effects), MAX_EFFECT_SIZE);
+  }
   darray_push(p->ps->vpa.effect_decls, decl);
 }
 
@@ -912,7 +931,7 @@ static LlSymbol _ll_symbol(Parser* p) {
     return -_intern(&p->names, t);
   }
   if (_eat(p, T_TOK_ID)) {
-    return _intern(&p->ps->vpa.tokens, t);
+    return _token_id(p, t);
   }
   if (t.kind == T_STR) {
     ReIr str = _str(p);
@@ -1043,7 +1062,7 @@ static void _resolve_unit(Parser* p, VpaUnit* unit, const int32_t* scope_ids) {
 
 // Token ids come first, then those of scopes. `scope_ids` is by name, 0 = no such scope.
 static void _resolve_scopes(Parser* p, int32_t* scope_ids) {
-  VpaScope* scopes = p->ps->vpa.scopes;
+  VpaScopes scopes = p->ps->vpa.scopes;
   int32_t scope_id = (int32_t)symtab_count(&p->ps->vpa.tokens);
   for (size_t i = 0; i < darray_size(scopes); i++) {
     if (!scopes[i].is_macro) {

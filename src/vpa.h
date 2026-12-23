@@ -10,7 +10,7 @@
 #define HOOK_ID_BEGIN 1
 #define HOOK_ID_END 2
 #define HOOK_ID_FAIL 3
-#define HOOK_ID_BUILTIN_COUNT 4
+#define HOOK_ID_FIRST_USER 4 // and up
 
 // action_unit_id > 0: maps to token_id
 // action_unit_id < 0: maps to -hook_id
@@ -40,8 +40,7 @@ typedef struct {
   VpaUnitKind kind;
 
   // kind = VPA_RE
-  ReIr re;          // a flattened regexp representation
-  bool binary_mode; // true if tagged with 'b' mode
+  ReIr re; // a flattened regexp representation
   VpaLookahead lookahead;
 
   // kind = VPA_CALL
@@ -53,7 +52,7 @@ typedef struct {
   // see the `action` rule in bootstrap.nest and numbering in parse.md
   VpaActionUnits action_units;
 
-  int32_t source_line; // line in .nest file (for LLVM IR debug info), 0 = unknown
+  int32_t source_line; // line in .nest file, 0 = unknown
   int32_t source_col;
 } VpaUnit;
 
@@ -67,10 +66,10 @@ typedef struct {
   VpaUnits children;
   bool is_macro; // parse-time: macro rule, removed after inlining
   bool has_parser;
-  int32_t eof_action;  // action_id for VPA_EOF child, 0 = none
-  int32_t source_line; // line in .nest file (for LLVM IR debug info), 0 = unknown
+  int32_t source_line; // line in .nest file, 0 = unknown
   int32_t source_col;
 } VpaScope;
+typedef VpaScope* VpaScopes;
 
 typedef struct {
   int32_t hook_id;
@@ -78,19 +77,13 @@ typedef struct {
 } EffectDecl;
 typedef EffectDecl* EffectDecls;
 
+#define MAX_EFFECT_SIZE 32 // the bits a hook returns
+
 typedef struct {
-  VpaScope* scopes;
+  VpaScopes scopes;
   EffectDecls effect_decls; // owned by ParseState
   Symtab tokens;            // owned by ParseState, names without @, start from 1
   Symtab hooks;             // owned by ParseState, names without the dot, start from 1
   Symtab ignore_names;      // owned by ParseState, names of tokens to suppress from stream
-  const char* source_file_name;
-  ReFrags re_frags; // owned by ParseState, indexed by frag_id
+  ReFrags re_frags;         // owned by ParseState, indexed by frag_id
 } VpaGenInput;
-
-// indexed by action id, entry 0 is the empty action
-typedef struct {
-  VpaActionUnits action_units; // not owned
-  VpaLookahead lookahead;      // not owned
-  int32_t begin_scope_id;      // target of .begin, -1 if none
-} Action;

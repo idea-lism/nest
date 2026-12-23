@@ -6,8 +6,10 @@
 #include "re_ir.h"
 #include "xmalloc.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 bool post_process(ParseState* ps) {
   if (!pp_inline_macros(ps) || !pp_auto_tag_branches(ps)) {
@@ -20,18 +22,10 @@ bool post_process(ParseState* ps) {
 
 // --- Macros ---
 
-static VpaActionUnits _clone_actions(VpaActionUnits units) {
-  if (!units) {
-    return NULL;
-  }
-  VpaActionUnits clone = darray_new(sizeof(int32_t), 0);
-  return darray_concat(clone, units);
-}
-
 static VpaUnit _clone_unit(VpaUnit unit) {
   unit.re = re_ir_clone(unit.re);
   unit.lookahead.re = re_ir_clone(unit.lookahead.re);
-  unit.action_units = _clone_actions(unit.action_units);
+  unit.action_units = darray_concat(darray_new(sizeof(int32_t), 0), unit.action_units);
   return unit;
 }
 
@@ -46,8 +40,8 @@ static VpaScope* _find_macro(ParseState* ps, const char* name) {
 
 // Depth first, so macros are expanded before they are copied. `is_open`: the scopes on the way here.
 static bool _expand(ParseState* ps, VpaScope* scope, bool* is_open) {
-  size_t scope_id = (size_t)(scope - ps->vpa.scopes);
-  is_open[scope_id] = true;
+  size_t scope_at = (size_t)(scope - ps->vpa.scopes);
+  is_open[scope_at] = true;
   VpaUnits units = darray_new(sizeof(VpaUnit), 0);
   for (size_t i = 0; i < darray_size(scope->children); i++) {
     VpaUnit unit = scope->children[i];
@@ -69,12 +63,17 @@ static bool _expand(ParseState* ps, VpaScope* scope, bool* is_open) {
   }
   darray_del(scope->children);
   scope->children = units;
-  is_open[scope_id] = false;
+  is_open[scope_at] = false;
   return !ps->error[0];
 }
 
 bool pp_inline_macros(ParseState* ps) {
-  VpaScope* scopes = ps->vpa.scopes;
+  VpaScopes scopes = ps->vpa.scopes;
+  for (size_t i = 0; i < darray_size(scopes); i++) {
+    if (scopes[i].is_macro && _find_macro(ps, scopes[i].name) != &scopes[i]) {
+      parse_error(ps, scopes[i].source_line, scopes[i].source_col, "macro %s is already defined", scopes[i].name);
+    }
+  }
   bool* is_open = darray_new(sizeof(bool), darray_size(scopes));
   for (size_t i = 0; i < darray_size(scopes) && _expand(ps, &scopes[i], is_open); i++) {
   }
@@ -231,14 +230,60 @@ void pp_extract_prefixes(ParseState* ps) {
 
 // --- [[ll]] ---
 
+// The next letter of the name in camel case, 0 at the end. Moves `at` behind it.
+static int _next_camel(const char* name, size_t* at) {
+  bool is_start = !*at;
+  for (; name[*at] == '_'; ++*at) {
+    is_start = true;
+  }
+  int letter = (uint8_t)name[*at];
+  *at += letter != 0;
+  return is_start ? toupper(letter) : letter;
+}
+
+static bool _same_camel(const char* a, const char* b) {
+  size_t at_a = 0;
+  size_t at_b = 0;
+  int letter;
+  do {
+    letter = _next_camel(a, &at_a);
+    if (letter != _next_camel(b, &at_b)) {
+      return false;
+    }
+  } while (letter);
+  return true;
+}
+
+// Rules are types in C: the prefix and the name in camel case.
+static void _check_type_name(ParseState* ps, size_t rule_at) {
+  LlRule* rule = &ps->ll_rules[rule_at];
+  // in the header already, see header_gen.c and tree_gen.c
+  static const char* taken[] = {"Tree", "Span",  "Version",   "Ref",      "Slice",   "User",
+                                "Edit", "Error", "ErrorKind", "Rejected", "Skipped", "Unclosed"};
+  for (size_t i = 0; i < sizeof(taken) / sizeof(taken[0]); i++) {
+    if (_same_camel(rule->name, taken[i])) {
+      parse_error(ps, rule->source_line, rule->source_col, "rule %s has the name of a type in the header, rename it",
+                  rule->name);
+    }
+  }
+  for (size_t i = 0; i < rule_at; i++) {
+    if (_same_camel(rule->name, ps->ll_rules[i].name)) {
+      parse_error(ps, rule->source_line, rule->source_col, "rules %s and %s have the same name in C, rename one",
+                  rule->name, ps->ll_rules[i].name);
+    }
+  }
+}
+
 // All tokens and rules used become field names.
 static void _check_names(ParseState* ps, LlUnits units) {
   for (size_t i = 0; i < darray_size(units); i++) {
     LlSymbol symbols[] = {units[i].symbol, units[i].separator};
     for (size_t j = 0; j < 2; j++) {
-      if (symbols[j] && is_c_keyword(_symbol_name(ps, symbols[j]))) {
-        parse_error(ps, units[i].source_line, units[i].source_col, "%s is a C keyword, rename it",
-                    _symbol_name(ps, symbols[j]));
+      const char* name = symbols[j] ? _symbol_name(ps, symbols[j]) : "";
+      if (is_c_keyword(name)) {
+        parse_error(ps, units[i].source_line, units[i].source_col, "%s is a C keyword, rename it", name);
+      } else if (strcmp(name, "is") == 0) {
+        parse_error(ps, units[i].source_line, units[i].source_col, "is holds the tags in C, rename it");
       }
     }
     for (size_t j = 0; j < darray_size(units[i].branches); j++) {
@@ -248,6 +293,7 @@ static void _check_names(ParseState* ps, LlUnits units) {
 }
 
 bool pp_validate_ll_rules(ParseState* ps) {
+
   Symtab names;
   symtab_init(&names, 0);
   for (size_t i = 0; i < darray_size(ps->ll_rules); i++) {
@@ -258,6 +304,7 @@ bool pp_validate_ll_rules(ParseState* ps) {
       parse_error(ps, line, col, "rule %s is already defined", rule->name);
     }
     symtab_intern(&names, rule->name);
+    _check_type_name(ps, i);
     if (rule->is_sorry && !rule->scope_id) {
       parse_error(ps, line, col, "rule %s is `sorry`, but there is no scope with this name", rule->name);
     }
@@ -527,6 +574,12 @@ bool pp_validate_vpa_scopes(ParseState* ps) {
       parse_error(ps, scope->source_line, scope->source_col, "scope %s is already defined", scope->name);
     }
     symtab_intern(&names, scope->name);
+    for (size_t j = 0; j < i; j++) { // enum constants in upper case
+      if (strcasecmp(ps->vpa.scopes[j].name, scope->name) == 0) {
+        parse_error(ps, scope->source_line, scope->source_col, "scopes %s and %s have the same name in C, rename one",
+                    scope->name, ps->vpa.scopes[j].name);
+      }
+    }
     _check_leader(ps, scope);
     _check_lines(ps, scope);
     _check_first_trials(ps, scope);
@@ -569,8 +622,11 @@ static void _add(Bitset* set, int32_t term_id) {
   }
 }
 
-// Returns the places after this unit.
+// Returns the places after this unit, 0 = it never gets there.
 static int32_t _emit_unit(ParseState* ps, int32_t unit, int32_t places, Emitted e) {
+  if (!places) {
+    return 0;
+  }
   if (unit > 0) {
     if (!_is_ignored(ps, unit)) {
       _add(places & OUTSIDE ? e.outside : NULL, unit);
@@ -702,8 +758,8 @@ static bool _is_predicate(ParseState* ps, int32_t hook_id) {
 }
 
 // What the hook returns to get these effects
-static int32_t _effect_bits(ParseState* ps, HookExample* example, VpaActionUnits declared) {
-  int32_t bits = 0;
+static uint32_t _effect_bits(ParseState* ps, HookExample* example, VpaActionUnits declared) {
+  uint32_t bits = 0;
   for (size_t i = 0; i < darray_size(example->effects); i++) {
     size_t bit = 0;
     while (bit < darray_size(declared) && declared[bit] != example->effects[i]) {
@@ -714,7 +770,7 @@ static int32_t _effect_bits(ParseState* ps, HookExample* example, VpaActionUnits
                   symtab_get(&ps->vpa.hooks, example->hook_id));
       return 0;
     }
-    bits |= 1 << bit;
+    bits |= UINT32_C(1) << bit;
   }
   return bits;
 }
@@ -750,7 +806,7 @@ bool pp_check_examples(ParseState* ps) {
 }
 
 int32_t pp_hook_without_example(ParseState* ps) {
-  for (int32_t hook_id = HOOK_ID_BUILTIN_COUNT; hook_id <= (int32_t)symtab_count(&ps->vpa.hooks); hook_id++) {
+  for (int32_t hook_id = HOOK_ID_FIRST_USER; hook_id <= (int32_t)symtab_count(&ps->vpa.hooks); hook_id++) {
     bool has_example = false;
     for (size_t i = 0; i < darray_size(ps->examples); i++) {
       has_example |= ps->examples[i].hook_id == hook_id;

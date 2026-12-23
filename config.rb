@@ -2,7 +2,6 @@
 
 require 'open-uri'
 require 'fileutils'
-require 'shellwords'
 
 # config.rb -- universal build.ninja generator
 # Usage: ruby config.rb [debug|release]
@@ -16,7 +15,6 @@ $amalgamates = []
 $mode_cflags = {}
 $system_includes = []
 $extra_ninja = ""
-$extra_defaults = []
 
 
 # cflags: replaces the project's base flags, for third-party sources
@@ -37,8 +35,8 @@ def fetch dir, from:, files:
   end
 end
 
-def exe name, srcs:, deps: [], ext_libs: [], extra_objs: [], order_deps: []
-  $exes << { name: name, srcs: srcs, deps: deps, ext_libs: ext_libs, extra_objs: extra_objs, order_deps: order_deps }
+def exe name, srcs:, deps: [], order_deps: []
+  $exes << { name: name, srcs: srcs, deps: deps, order_deps: order_deps }
 end
 
 # static: to paste the result into another source file
@@ -58,10 +56,6 @@ def coverage cflags:
   $mode_cflags["coverage"] = cflags
 end
 
-def ninja_raw text
-  $extra_ninja << "#{text}\n"
-end
-
 def gen_str_header dst, from:
   $extra_ninja << "build #{dst}: gen_str_header #{from}\n"
 end
@@ -71,8 +65,6 @@ def sh *cmd, **opts
   p cmd
   system *cmd, out: $stdout, err: $stderr, **opts or abort "sh failed"
 end
-
-IS_WINDOWS = RUBY_PLATFORM =~ /mingw|mswin|cygwin/
 
 # --- Detect toolchain ---
 CC = ENV["CC"] || (RUBY_PLATFORM =~ /darwin/ ? "xcrun clang" : "clang")
@@ -90,11 +82,11 @@ BUILDDIR = "build/#{MODE}"
 
 require_relative "config.in.rb"
 
-EXTRA_CFLAGS = $mode_cflags.fetch(MODE, "")
+EXTRA_CFLAGS = $mode_cflags.fetch(MODE) { abort "unknown mode #{MODE}, use one of: #{$mode_cflags.keys.join(' ')}" }
 INCLUDE_FLAGS = $system_includes.map { |dir| "-isystem #{dir}" }.join(' ')
 CFLAGS = "#{BASE_CFLAGS} #{INCLUDE_FLAGS} #{EXTRA_CFLAGS}".strip
 
-link_flags = (EXTRA_CFLAGS.include?("sanitize") || EXTRA_CFLAGS.include?("coverage")) ? EXTRA_CFLAGS : ""
+link_flags = EXTRA_CFLAGS.split.grep(/^-f/).join(' ') # sanitizers and coverage need a runtime
 
 # --- Generate build.ninja ---
 File.open "build.ninja", "w" do |f|
@@ -181,7 +173,7 @@ build format: format #{ALL_SRCS}
       obj
     end
     dep_archives = exe[:deps].map { |d| lib_outputs[d] }.compact
-    all_inputs = (objs + dep_archives + exe[:extra_objs] + exe[:ext_libs]).join(' ')
+    all_inputs = (objs + dep_archives).join(' ')
     out = "#{BUILDDIR}/#{exe[:name]}"
     f.puts "build #{out}: link #{all_inputs}"
     f.puts ""
@@ -203,7 +195,6 @@ build format: format #{ALL_SRCS}
   # Default: build everything
   all = $exes.map { |e| "#{BUILDDIR}/#{e[:name]}" }
   all += $amalgamates.map { |am| am[:output] }
-  all += $extra_defaults
   f.puts "default #{all.join(' ')}"
 end
 

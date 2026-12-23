@@ -15,7 +15,6 @@ typedef enum {
 } UstrErr;
 
 UstrErr ustr_find_error(size_t sz, const char* data, size_t* pos);
-char* ustr_slice(const char* s, int32_t cp_start, int32_t cp_end);
 
 int32_t ustr_bytesize(const char* s);
 int32_t ustr_size(const char* s);
@@ -33,10 +32,6 @@ void ustr_iter_init(UstrIter* it, const char* s, int32_t cp_offset);
 void ustr_iter_seek(UstrIter* it, int32_t cp_offset);
 int32_t ustr_iter_next(UstrIter* it);
 
-typedef struct {
-  char buf[5]; // ends with NUL
-} UstrCpBuf;
-UstrCpBuf ustr_slice_cp(const char* s, int32_t cp_offset);
 int32_t ustr_cp_at(const char* s, int32_t cp_offset);
 int32_t ustr_encode_utf8(char* out, int32_t cp);
 

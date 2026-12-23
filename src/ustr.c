@@ -39,7 +39,7 @@ static const uint8_t utf8_trans[9][14] = {
     {S_ERR, S_ERR, S_ERR, S_ERR, S_ERR, S_ERR, S_ERR, S_ERR, S_ERR, S_ERR, S_ERR, S_ERR, S_ERR, S_ERR},
 };
 
-int ustr_validate_scalar(const uint8_t* data, size_t sz, uint8_t* marks) {
+int32_t ustr_validate_scalar(const uint8_t* data, size_t sz, uint8_t* marks) {
   uint8_t state = S_ACC;
   for (size_t i = 0; i < sz; i++) {
     uint8_t c = utf8_class[data[i]];
@@ -55,7 +55,7 @@ int ustr_validate_scalar(const uint8_t* data, size_t sz, uint8_t* marks) {
 }
 
 #if !defined(__aarch64__) && !defined(__AVX2__)
-int ustr_validate(const uint8_t* data, size_t sz, uint8_t* marks) { return ustr_validate_scalar(data, sz, marks); }
+int32_t ustr_validate(const uint8_t* data, size_t sz, uint8_t* marks) { return ustr_validate_scalar(data, sz, marks); }
 #endif
 
 UstrErr ustr_find_error(size_t sz, const char* data, size_t* pos) {
@@ -86,9 +86,6 @@ char* ustr_new(size_t sz, const char* data) {
   int32_t size = (int32_t)sz;
   size_t alloc = _alloc_size(size);
   char* heap = (char*)XCALLOC(1, alloc);
-  if (!heap) {
-    return NULL;
-  }
 
   char* s = heap + sizeof(int32_t);
   *_size_ptr(s) = size;
@@ -123,10 +120,6 @@ char* ustr_from_file(FILE* file) {
   }
   int32_t size = (int32_t)len;
   char* heap = (char*)XCALLOC(1, _alloc_size(size));
-  if (!heap) {
-    fprintf(stderr, "ustr_from_file: alloc failed (%d bytes)\n", size);
-    return NULL;
-  }
   char* s = heap + sizeof(int32_t);
   *_size_ptr(s) = size;
   if (size > 0 && (int32_t)fread(s, 1, (size_t)size, file) != size) {
@@ -188,7 +181,7 @@ static int32_t _marks_nth_cp(const uint8_t* marks, int32_t size, int32_t n) {
 
   while (byte_pos + 64 <= size) {
     uint64_t word = _marks_read64(marks, (size_t)byte_pos / 8);
-    int pop = __builtin_popcountll(word);
+    int32_t pop = __builtin_popcountll(word);
     if (remaining < pop) {
       break;
     }
@@ -232,6 +225,7 @@ void ustr_iter_init(UstrIter* it, const char* s, int32_t cp_offset) {
 }
 
 void ustr_iter_seek(UstrIter* it, int32_t cp_offset) {
+  assert(cp_offset >= 0);
   if (cp_offset == it->cp_index) {
     return;
   }
@@ -292,13 +286,6 @@ int32_t ustr_cp_at(const char* s, int32_t cp_offset) {
   return byte_index < size ? _decode_cp(s + byte_index, &adv) : -1;
 }
 
-UstrCpBuf ustr_slice_cp(const char* s, int32_t cp_offset) {
-  UstrByteSlice slice = ustr_slice_bytes(s, cp_offset, cp_offset + 1);
-  UstrCpBuf r = {0};
-  memcpy(r.buf, slice.s, (size_t)slice.size);
-  return r;
-}
-
 int32_t ustr_encode_utf8(char* out, int32_t cp) {
   if (cp < 0x80) {
     out[0] = (char)cp;
@@ -321,22 +308,10 @@ int32_t ustr_encode_utf8(char* out, int32_t cp) {
   }
 }
 
-char* ustr_slice(const char* s, int32_t cp_start, int32_t cp_end) {
-  UstrByteSlice slice = ustr_slice_bytes(s, cp_start, cp_end);
-  return ustr_new((size_t)slice.size, slice.s);
-}
-
-// Negative offsets count from the end.
-static int32_t _from_start(int32_t cp_offset, int32_t cp_size) {
-  int32_t offset = cp_offset < 0 ? cp_offset + cp_size : cp_offset;
-  return offset < 0 ? 0 : offset;
-}
-
 UstrByteSlice ustr_slice_bytes(const char* s, int32_t cp_start, int32_t cp_end) {
   int32_t size = ustr_bytesize(s);
-  int32_t cp_size = ustr_size(s);
   const uint8_t* marks = _marks_ptr_const(s, size);
-  int32_t byte_start = _marks_nth_cp(marks, size, _from_start(cp_start, cp_size));
-  int32_t byte_end = _marks_nth_cp(marks, size, _from_start(cp_end, cp_size));
+  int32_t byte_start = _marks_nth_cp(marks, size, cp_start);
+  int32_t byte_end = _marks_nth_cp(marks, size, cp_end);
   return (UstrByteSlice){.s = s + byte_start, .size = byte_end > byte_start ? byte_end - byte_start : 0};
 }

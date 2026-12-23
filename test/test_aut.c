@@ -18,24 +18,24 @@ TEST(test_lifecycle) {
 
 TEST(test_optimize_reduces_states) {
   Aut* a1 = aut_new();
-  aut_transition(a1, (TransitionDef){0, 1, 'a', 'a'}, (DebugInfo){1, 1});
-  aut_transition(a1, (TransitionDef){0, 2, 'b', 'b'}, (DebugInfo){1, 5});
-  aut_transition(a1, (TransitionDef){1, 3, 'c', 'c'}, (DebugInfo){2, 1});
+  aut_transition(a1, (TransitionDef){0, 1, 'a', 'a'});
+  aut_transition(a1, (TransitionDef){0, 2, 'b', 'b'});
+  aut_transition(a1, (TransitionDef){1, 3, 'c', 'c'});
   aut_action(a1, 3, 1);
-  aut_transition(a1, (TransitionDef){2, 4, 'c', 'c'}, (DebugInfo){2, 5});
+  aut_transition(a1, (TransitionDef){2, 4, 'c', 'c'});
   aut_action(a1, 4, 1);
-  int32_t unoptimized = aut_dfa_nstates(a1);
+  int32_t unoptimized = aut_dfa_state_size(a1);
   aut_del(a1);
 
   Aut* a2 = aut_new();
-  aut_transition(a2, (TransitionDef){0, 1, 'a', 'a'}, (DebugInfo){1, 1});
-  aut_transition(a2, (TransitionDef){0, 2, 'b', 'b'}, (DebugInfo){1, 5});
-  aut_transition(a2, (TransitionDef){1, 3, 'c', 'c'}, (DebugInfo){2, 1});
+  aut_transition(a2, (TransitionDef){0, 1, 'a', 'a'});
+  aut_transition(a2, (TransitionDef){0, 2, 'b', 'b'});
+  aut_transition(a2, (TransitionDef){1, 3, 'c', 'c'});
   aut_action(a2, 3, 1);
-  aut_transition(a2, (TransitionDef){2, 4, 'c', 'c'}, (DebugInfo){2, 5});
+  aut_transition(a2, (TransitionDef){2, 4, 'c', 'c'});
   aut_action(a2, 4, 1);
   aut_optimize(a2);
-  int32_t optimized = aut_dfa_nstates(a2);
+  int32_t optimized = aut_dfa_state_size(a2);
   aut_del(a2);
 
   assert(optimized < unoptimized);
@@ -86,10 +86,41 @@ static void _assert_actions(Aut* a, const char* input, const int32_t* expected, 
 static Aut* _overlapping(const int32_t* actions, int32_t action_size) {
   Aut* a = aut_new();
   for (int32_t i = 0; i < action_size; i++) {
-    aut_transition(a, (TransitionDef){0, i + 1, 'a', 'a'}, (DebugInfo){0});
+    aut_transition(a, (TransitionDef){0, i + 1, 'a', 'a'});
     aut_action(a, i + 1, actions[i]);
   }
   return a;
+}
+
+// No transitions, no actions: one state, which accepts nothing. Merged, it stays apart from its neighbours.
+TEST(test_empty) {
+  Aut* a = aut_new();
+  assert(aut_dfa_state_size(a) == 1);
+  aut_optimize(a);
+  assert(aut_dfa_state_size(a) == 1);
+  assert(!_dfa_match(a, "").action_id);
+  Aut* b = _overlapping((int32_t[]){1}, 1);
+  aut_optimize(b);
+  MergedAut merged = aut_merge((AutInput[]){{a, NULL}, {b, NULL}, {a, NULL}}, 3);
+  assert(merged.starts[0].state == merged.starts[2].state && merged.starts[0].state != merged.starts[1].state);
+  aut_merged_free(&merged);
+  aut_del(a);
+  aut_del(b);
+}
+
+// 0 is no action, and codepoints can be any
+TEST(test_actions_and_ranges) {
+  Aut* a = aut_new();
+  aut_transition(a, (TransitionDef){0, 1, 0x4e00, 0x4e0f});
+  aut_transition(a, (TransitionDef){0, 1, 0x4e10, 0x10ffff});
+  aut_transition(a, (TransitionDef){0, 2, 'a', 'a'});
+  aut_action(a, 1, 3);
+  aut_action(a, 2, 0);
+  aut_optimize(a);
+  assert(darray_size(a->dfa_trans) == 2); // the adjacent ranges are one
+  assert(a->dfa_trans[1].cp_start == 0x4e00 && a->dfa_trans[1].cp_end == 0x10ffff);
+  assert(!_dfa_match(a, "a").action_id);
+  aut_del(a);
 }
 
 TEST(test_min_rule) {
@@ -134,7 +165,7 @@ TEST(test_max_conditionals) {
 
 TEST(test_empty_match) {
   Aut* a = aut_new();
-  aut_transition(a, (TransitionDef){0, 1, 'a', 'a'}, (DebugInfo){0});
+  aut_transition(a, (TransitionDef){0, 1, 'a', 'a'});
   aut_epsilon(a, 0, 2);
   aut_action(a, 1, 3);
   aut_action(a, 2, 1);
@@ -158,11 +189,11 @@ TEST(test_only_empty_match) {
 // 0 -b-> 2 -c-> 4 [1] and 5 [2]
 static int32_t _nstates_with_shadowed_action(bool conditional) {
   Aut* a = aut_new();
-  aut_transition(a, (TransitionDef){0, 1, 'a', 'a'}, (DebugInfo){0});
-  aut_transition(a, (TransitionDef){0, 2, 'b', 'b'}, (DebugInfo){0});
-  aut_transition(a, (TransitionDef){1, 3, 'c', 'c'}, (DebugInfo){0});
-  aut_transition(a, (TransitionDef){2, 4, 'c', 'c'}, (DebugInfo){0});
-  aut_transition(a, (TransitionDef){2, 5, 'c', 'c'}, (DebugInfo){0});
+  aut_transition(a, (TransitionDef){0, 1, 'a', 'a'});
+  aut_transition(a, (TransitionDef){0, 2, 'b', 'b'});
+  aut_transition(a, (TransitionDef){1, 3, 'c', 'c'});
+  aut_transition(a, (TransitionDef){2, 4, 'c', 'c'});
+  aut_transition(a, (TransitionDef){2, 5, 'c', 'c'});
   aut_action(a, 3, 1);
   aut_action(a, 4, 1);
   aut_action(a, 5, 2);
@@ -170,9 +201,9 @@ static int32_t _nstates_with_shadowed_action(bool conditional) {
     aut_conditional(a, 1);
   }
   aut_optimize(a);
-  int32_t nstates = aut_dfa_nstates(a);
+  int32_t state_size = aut_dfa_state_size(a);
   aut_del(a);
-  return nstates;
+  return state_size;
 }
 
 TEST(test_only_reachable_fallbacks_block_merging) {
@@ -219,7 +250,7 @@ static FuzzNfa _fuzz_nfa(uint32_t* seed) {
 static Aut* _fuzz_aut(const FuzzNfa* n) {
   Aut* a = aut_new();
   for (size_t i = 0; i < 10; i++) {
-    aut_transition(a, n->trans[i], (DebugInfo){0});
+    aut_transition(a, n->trans[i]);
   }
   for (size_t i = 0; i < 3; i++) {
     aut_epsilon(a, n->eps[i][0], n->eps[i][1]);
@@ -295,7 +326,7 @@ TEST(test_preserves_accepts) {
   for (int32_t round = 0; round < 500; round++) {
     FuzzNfa n = _fuzz_nfa(&seed);
     Aut* a = _fuzz_aut(&n);
-    aut_dfa_nstates(a); // determinize only
+    aut_dfa_state_size(a); // determinize only
     _fuzz_check(a, &n);
     aut_optimize(a);
     _fuzz_check(a, &n);
@@ -308,10 +339,8 @@ static Aut* _unrolled_aut(const FuzzNfa* n) {
   Aut* a = _fuzz_aut(n);
   for (size_t i = 0; i < 10; i++) {
     TransitionDef t = n->trans[i];
-    aut_transition(a, (TransitionDef){t.from_state_id, t.to_state_id + FUZZ_STATES, t.cp_start, t.cp_end_inclusive},
-                   (DebugInfo){0});
-    aut_transition(a, (TransitionDef){t.from_state_id + FUZZ_STATES, t.to_state_id, t.cp_start, t.cp_end_inclusive},
-                   (DebugInfo){0});
+    aut_transition(a, (TransitionDef){t.from_state_id, t.to_state_id + FUZZ_STATES, t.cp_start, t.cp_end_inclusive});
+    aut_transition(a, (TransitionDef){t.from_state_id + FUZZ_STATES, t.to_state_id, t.cp_start, t.cp_end_inclusive});
   }
   for (size_t i = 0; i < 3; i++) {
     aut_epsilon(a, n->eps[i][0] + FUZZ_STATES, n->eps[i][1] + FUZZ_STATES);
@@ -370,12 +399,12 @@ TEST(test_merge) {
     int32_t state_size = 0;
     for (size_t i = 0; i < 4; i++) {
       aut_optimize(inputs[i].aut);
-      state_size += i == 1 ? 0 : aut_dfa_nstates(inputs[i].aut);
+      state_size += i == 1 ? 0 : aut_dfa_state_size(inputs[i].aut);
     }
     MergedAut merged = aut_merge(inputs, 4);
     assert(merged.starts[0].state == merged.starts[1].state); // the same language, so nothing is left of the other one
-    assert(aut_dfa_nstates(merged.aut) <= state_size);
-    shared += aut_dfa_nstates(merged.aut) < state_size;
+    assert(aut_dfa_state_size(merged.aut) <= state_size);
+    shared += aut_dfa_state_size(merged.aut) < state_size;
     _merged_check(&merged, 0, &n[0], ids);
     _merged_check(&merged, 1, &n[0], ids);
     _merged_check(&merged, 2, &n[0], other_ids);
@@ -392,6 +421,8 @@ int main(void) {
   printf("test_aut:\n");
   RUN(test_lifecycle);
   RUN(test_optimize_reduces_states);
+  RUN(test_empty);
+  RUN(test_actions_and_ranges);
   RUN(test_min_rule);
   RUN(test_conditional_keeps_fallbacks);
   RUN(test_all_conditional);

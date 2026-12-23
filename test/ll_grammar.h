@@ -9,7 +9,7 @@
 
 // --- Grammars as strings ---
 //
-// "M!=aB?; B=[a|b]+<c>; S!=~": rules are A-Z and the first one is main, `!` marks a scope, `~` is sorry.
+// "M!=aB?; B=[a|b]c+<d>; S!=~": rules are A-Z and the first one is main, `!` marks a scope, `~` is sorry.
 // Tokens are a-z. Term ids: a = 1 .. z = 26, scope A = 27 .. scope Z = 52. source_col is the offset in the string.
 
 typedef struct {

@@ -13,6 +13,8 @@ typedef struct {
 } LexScope;
 typedef LexScope* LexScopes;
 
+typedef TreeChildren* OldChildren;
+
 typedef struct {
   const LexCode* code;
   LlParser* parser;
@@ -20,11 +22,11 @@ typedef struct {
   const LexEdit* edit;
   LexUser user;
   LexScopes scopes;
-  size_t base;        // how many scopes are around the trial run, 0 = this is none
-  TreeChildren* olds; // darray, per open piece: child scopes of the old one, from the current position on
-  int32_t start;      // of the match
-  UstrIter end;       // of the match
-  UstrIter next;      // what the scanner reads
+  size_t base;      // how many scopes are around the trial run, 0 = this is none
+  OldChildren olds; // per open piece: child scopes of the old one, from the current position on
+  int32_t start;    // of the match
+  UstrIter end;     // of the match
+  UstrIter next;    // what the scanner reads
   bool has_failed;
 } Lexer;
 
@@ -196,7 +198,7 @@ int64_t lex_hook(int64_t lexer, int64_t hook_id) {
 
 void lex_undeclared(int64_t lexer, int64_t hook_id) {
   Span span = _match((Lexer*)lexer);
-  fprintf(stderr, "hook %d returned an undeclared effect at %d-%d\n", (int)hook_id, span.start, span.end);
+  fprintf(stderr, "hook %d returned an undeclared effect at %d-%d\n", (int32_t)hook_id, span.start, span.end);
   abort();
 }
 

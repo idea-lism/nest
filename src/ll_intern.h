@@ -4,7 +4,7 @@
 #include "darray.h"
 #include "ll.h"
 
-// The prediction table: built by ll.c, turned into code by ll_gen.c.
+// The prediction table: built by ll.c, turned into code by ll_gen.c. Below it, what the generators ask about rules.
 
 typedef LlSymbol* LlSymbols;
 
@@ -34,19 +34,19 @@ typedef struct {
 } LlRow;
 typedef LlRow* LlRows;
 
+struct LlTable {
+  LlRows rows;
+  LlSymbols scope_rows; // scope id => row symbol, 0 = none
+};
+
 // Bits for the branch number of a [ ... ] group, in the tree.
-static inline int32_t ll_group_bitsize(LlUnit* group) {
+static inline int32_t ll_group_bitsize(const LlUnit* group) {
   int32_t bitsize = 0;
   for (size_t last = darray_size(group->branches) - 1; last; last >>= 1) {
     bitsize++;
   }
   return bitsize;
 }
-
-struct LlTable {
-  LlRows rows;
-  LlSymbols scope_rows; // scope id => row symbol, 0 = none
-};
 
 bool ll_is_optional(const LlUnit* unit);
 bool ll_is_repetition(const LlUnit* unit);

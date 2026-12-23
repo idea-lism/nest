@@ -1,17 +1,14 @@
 #!/bin/sh
+# Usage: scripts/test [release|debug]
 set -e
 
-mode="${1:-debug}"
+mode="${1:-release}"
 ruby config.rb "$mode"
 ninja
 
-for d in build/"$mode"/*.dSYM; do
-  [ -d "$d" ] || continue
-  rm -rf "$d"
-done
-
-for t in build/"$mode"/test_*; do
-  [ -x "$t" ] || continue
+for t in $(ninja -t targets rule link | grep /test_); do
   echo "--- $t ---"
   "$t"
 done
+
+scripts/test_examples "$mode"

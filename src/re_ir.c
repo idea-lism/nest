@@ -1,55 +1,29 @@
 #include "re_ir.h"
 #include "darray.h"
-#include "re.h"
-#include "ustr.h"
-
-#include <stdbool.h>
-#include <stdlib.h>
-#include <string.h>
 
 void re_ir_free(ReIr ir) { darray_del(ir); }
+
+ReIr re_ir_new(void) { return darray_new(sizeof(ReIrOp), 0); }
 
 ReIr re_ir_clone(ReIr src) {
   if (!src) {
     return NULL;
   }
-  int32_t n = (int32_t)darray_size(src);
-  ReIr dst = darray_new(sizeof(ReIrOp), (size_t)n);
-  memcpy(dst, src, (size_t)n * sizeof(ReIrOp));
-  return dst;
+  return darray_concat(re_ir_new(), src);
 }
-
-ReIr re_ir_new(void) { return darray_new(sizeof(ReIrOp), 0); }
 
 ReIr re_ir_emit(ReIr ir, ReIrKind kind, int32_t start, int32_t end, int32_t line, int32_t col) {
   darray_push(ir, ((ReIrOp){.kind = kind, .start = start, .end = end, .line = line, .col = col}));
   return ir;
 }
 
-ReIr re_ir_emit_ch(ReIr ir, int32_t cp) { return re_ir_emit(ir, RE_IR_APPEND_CH, cp, cp, 0, 0); }
-
-ReIr re_ir_build_literal(const char* src, int32_t cp_off, int32_t cp_len) {
-  ReIr ir = re_ir_new();
-  char* s = ustr_slice(src, cp_off, cp_off + cp_len);
-  int32_t size = ustr_size(s);
-  UstrIter it = {0};
-  ustr_iter_init(&it, s, 0);
-  for (int32_t i = 0; i < size; i++) {
-    int32_t cp = ustr_iter_next(&it);
-    if (cp < 0) {
-      break;
-    }
-    ir = re_ir_emit_ch(ir, cp);
-  }
-  ustr_del(s);
-  return ir;
-}
-
 // --- re_ir_validate: frag ref validation ---
+
+typedef int32_t* FragIds;
 
 typedef struct {
   ReFrags frags;
-  int32_t* ref_stack; // darray of frag_ids for recursion detect
+  FragIds ref_stack; // frag_ids for recursion detect
   ReIrValidateResult result;
 } ValidateCtx;
 
@@ -57,8 +31,7 @@ static void _validate_ir(ValidateCtx* ctx, ReIr ir);
 
 static void _validate_frag_ref(ValidateCtx* ctx, ReIrOp* op) {
   int32_t frag_id = op->start;
-  int32_t n_frags = ctx->frags ? (int32_t)darray_size(ctx->frags) : 0;
-  if (frag_id < 0 || frag_id >= n_frags || !ctx->frags[frag_id]) {
+  if (frag_id < 0 || (size_t)frag_id >= darray_size(ctx->frags) || !ctx->frags[frag_id]) {
     ctx->result.err_type = RE_IR_ERR_MISSING_FRAG_ID;
     ctx->result.frag_id = frag_id;
     ctx->result.line = op->line;
@@ -83,8 +56,7 @@ static void _validate_frag_ref(ValidateCtx* ctx, ReIrOp* op) {
 }
 
 static void _validate_ir(ValidateCtx* ctx, ReIr ir) {
-  int32_t n = (int32_t)darray_size(ir);
-  for (int32_t i = 0; i < n && ctx->result.err_type == RE_IR_OK; i++) {
+  for (size_t i = 0; i < darray_size(ir) && ctx->result.err_type == RE_IR_OK; i++) {
     ReIrOp* op = &ir[i];
     if (op->kind == RE_IR_FRAG_REF) {
       _validate_frag_ref(ctx, op);
@@ -98,9 +70,7 @@ ReIrValidateResult re_ir_validate(ReIr ir, ReFrags frags) {
       .ref_stack = darray_new(sizeof(int32_t), 0),
       .result = {.err_type = RE_IR_OK},
   };
-  if (ir && darray_size(ir) > 0) {
-    _validate_ir(&ctx, ir);
-  }
+  _validate_ir(&ctx, ir);
   darray_del(ctx.ref_stack);
   return ctx.result;
 }
@@ -112,82 +82,53 @@ typedef struct {
   ReFrags frags;
 } ExecCtx;
 
-static void _exec_ir(ExecCtx* ctx, ReIr ir);
-
-static void _exec_frag_ref(ExecCtx* ctx, ReIrOp* op) {
-  int32_t frag_id = op->start;
-  _exec_ir(ctx, ctx->frags[frag_id]);
-}
-
 static void _exec_ir(ExecCtx* ctx, ReIr ir) {
   ReRange* range = NULL;
-  int32_t n = (int32_t)darray_size(ir);
-  for (int32_t i = 0; i < n; i++) {
+  for (size_t i = 0; i < darray_size(ir); i++) {
     ReIrOp* op = &ir[i];
-    DebugInfo di = {op->line, op->col};
     switch (op->kind) {
     case RE_IR_RANGE_BEGIN:
       range = re_range_new();
       break;
     case RE_IR_RANGE_END:
-      re_append_range(ctx->re, range, di);
+      re_append_range(ctx->re, range);
       re_range_del(range);
       range = NULL;
       break;
     case RE_IR_RANGE_NEG:
-      if (range) {
-        re_range_neg(range);
-      }
+      re_range_neg(range);
       break;
     case RE_IR_RANGE_IC:
-      if (range) {
-        re_range_ic(range);
-      }
+      re_range_ic(range);
       break;
     case RE_IR_APPEND_CH:
       if (range) {
         re_range_add(range, op->start, op->end);
       } else {
-        re_append_ch(ctx->re, op->start, di);
+        re_append_ch(ctx->re, op->start);
       }
       break;
     case RE_IR_APPEND_CH_IC:
       if (range) {
         re_range_add(range, op->start, op->end);
       } else {
-        re_append_ch_ic(ctx->re, op->start, di);
+        re_append_ch_ic(ctx->re, op->start);
       }
       break;
     case RE_IR_APPEND_GROUP_S:
-      if (range) {
-        re_append_group_s(range);
-      }
+      re_append_group_s(range);
       break;
     case RE_IR_APPEND_GROUP_W:
-      if (range) {
-        re_append_group_w(range);
-      }
+      re_append_group_w(range);
       break;
     case RE_IR_APPEND_GROUP_D:
-      if (range) {
-        re_append_group_d(range);
-      }
+      re_append_group_d(range);
       break;
     case RE_IR_APPEND_GROUP_H:
-      if (range) {
-        re_append_group_h(range);
-      }
+      re_append_group_h(range);
       break;
     case RE_IR_APPEND_GROUP_DOT:
-      if (range) {
-        re_append_group_dot(range);
-      }
-      break;
-    case RE_IR_APPEND_C_ESCAPE:
-      re_append_ch(ctx->re, re_c_escape((char)op->start), di);
-      break;
-    case RE_IR_APPEND_HEX:
-      re_append_ch(ctx->re, op->start, di);
+      re_append_group_dot(range);
       break;
     case RE_IR_LPAREN:
       re_lparen(ctx->re);
@@ -201,11 +142,8 @@ static void _exec_ir(ExecCtx* ctx, ReIr ir) {
     case RE_IR_LOOP_BACK:
       re_loop_back(ctx->re);
       break;
-    case RE_IR_ACTION:
-      re_action(ctx->re, op->start);
-      break;
     case RE_IR_FRAG_REF:
-      _exec_frag_ref(ctx, op);
+      _exec_ir(ctx, ctx->frags[op->start]);
       break;
     }
   }

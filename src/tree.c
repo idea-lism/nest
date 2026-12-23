@@ -178,7 +178,7 @@ static void _write_record(Tree* t, const OpenPiece* piece, int32_t start) {
   from = start;
   for (size_t i = piece->child_at; i < darray_size(t->open_children); i++) {
     TreeChild child = t->open_children[i];
-    _varint(b, (uint32_t)(child.start - from));
+    _varint(b, (uint32_t)child.start - (uint32_t)from);
     _append(b, &child.piece_at, sizeof(uint32_t));
     from = child.start;
   }

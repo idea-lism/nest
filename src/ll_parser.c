@@ -10,16 +10,18 @@ typedef struct {
 } OpenScope;
 typedef OpenScope* OpenScopes;
 
+typedef int32_t* Symbols;
+
 struct LlParser {
   const LlCode* code;
   Tree* tree; // NULL in ll_expected
   OpenScopes scopes;
 
-  int32_t* symbols; // darray, the first `symbol_size` are in use
+  Symbols symbols; // the first `symbol_size` are in use
   size_t symbol_size;
 
   // What the current term popped, to restore the symbols when it is rejected.
-  int32_t* popped;
+  Symbols popped;
   size_t popped_to;
 
   int32_t next_start; // of the current term

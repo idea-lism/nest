@@ -1,0 +1,33 @@
+# A `sorry` rule takes all tokens of its scope, and keeps none
+
+[[vpa]]
+
+main = {
+  /[a-z]+/ @name
+  /\s+/
+  params
+  body
+  EOF .end
+}
+
+params = "(" .begin {
+  /[a-z]+/ @name
+  /[\s,]+/
+  ")" .end
+}
+
+body = "{" .begin {
+  /[^{}]/ @char
+  body
+  "}" .end
+}
+
+[[ll]]
+
+main = function*
+
+function = @name params body
+
+params = @name*
+
+body = sorry

@@ -27,9 +27,13 @@ main = {
   EOF .end
 }
 
-*noise = {
+*blanks = {
   /#[^\n]*/ @comment
   /[ \t]+/ @space
+}
+
+*noise = {
+  *blanks
   /\n+/ @nl
 }
 
@@ -114,8 +118,8 @@ branches = "[" .begin {
 # to make it simpler, tag_id must appear on the same line after colon, or it may eat the rest of the branches
 ll_tag = /:/ .begin {
   ID @tag_id
-  /\n+/ .end @nl # as long as the one in *noise, declared first so it wins
-  *noise
+  /\n+/ .end @nl
+  *blanks
 }
 
 *re_classes = {
@@ -146,12 +150,11 @@ re = /(b|i|ib|bi)?\// .set_re_mode .begin {
 
 # a literal brace is written bare: \{ always opens a fragment ref or codepoint
 re_ref = /\\{/ .begin {
-  /[A-Z]\w*/ @re_ref
+  /[A-Z]\w*/ @frag_ref
   /\}/ .end
 }
 
 charclass = /\[\^?/ .set_cc_kind .begin {
-  "" &"/" .end # populate error to regexp
   /\]/ .end
   /-/ @range_sep
   *re_classes
@@ -296,12 +299,14 @@ re_unit = [
   @re_word_class
   @re_digit_class
   @re_hex_class
-  @re_ref
+  re_ref
   @plain_char
   @codepoint
   @c_escape
   @plain_escape
 ]
+
+re_ref = @frag_ref
 
 charclass = charclass_unit+
 
@@ -344,6 +349,8 @@ ll_rule = @ll_id @ll_assign [
 
 seq = ll_unit+
 
+ll_tag = @tag_id
+
 ll_unit = [
   @ll_id multiplier?
   @ll_tok_id multiplier?
@@ -381,6 +388,6 @@ branch_next_line = @nl branch_line?
 
 # branch can't nest
 branch_line = [
-  ll_simple_unit+ @tag_id?
-  @tag_id
+  ll_simple_unit+ ll_tag?
+  ll_tag
 ]

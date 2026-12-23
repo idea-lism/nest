@@ -51,9 +51,9 @@ static void _fill_cjk(char* buf, size_t sz) {
   }
 }
 
-typedef int (*validate_fn)(const uint8_t*, size_t, uint8_t*);
+typedef int32_t (*ValidateFn)(const uint8_t*, size_t, uint8_t*);
 
-static double _bench_validate(validate_fn fn, const char* data, size_t sz, int iters) {
+static double _bench_validate(ValidateFn fn, const char* data, size_t sz, int iters) {
   size_t mark_sz = (sz + 7) / 8;
   uint8_t* marks = (uint8_t*)calloc(1, mark_sz);
 
@@ -73,14 +73,14 @@ static void _run_validate_bench(const char* label, const char* data, size_t sz) 
   _bench_validate(ustr_validate, data, sz, 10);
 
   double t_scalar = _bench_validate(ustr_validate_scalar, data, sz, iters);
-  double t_neon = _bench_validate(ustr_validate, data, sz, iters);
+  double t_simd = _bench_validate(ustr_validate, data, sz, iters);
 
   double scalar_ns = (t_scalar / iters) / sz * 1e9;
-  double neon_ns = (t_neon / iters) / sz * 1e9;
-  double speedup = t_scalar / t_neon;
+  double simd_ns = (t_simd / iters) / sz * 1e9;
+  double speedup = t_scalar / t_simd;
 
-  printf("%-20s  %8zu bytes  scalar: %6.2f ns/byte  neon: %6.2f ns/byte  speedup: %.2fx\n", label, sz, scalar_ns,
-         neon_ns, speedup);
+  printf("%-20s  %8zu bytes  scalar: %6.2f ns/byte  simd: %6.2f ns/byte  speedup: %.2fx\n", label, sz, scalar_ns,
+         simd_ns, speedup);
 }
 
 // --- cplen benchmark ---
@@ -136,30 +136,28 @@ static void _bench_slice(const char* label, size_t sz, char* (*make)(size_t)) {
   int32_t quarter = cplen / 4;
 
   int iters = 5000;
+  volatile int32_t sink;
 
   for (int i = 0; i < 50; i++) {
-    char* t = ustr_slice(s, quarter, mid);
-    ustr_del(t);
+    sink = ustr_slice_bytes(s, quarter, mid).size;
   }
   for (int i = 0; i < 50; i++) {
-    char* t = ustr_slice_naive(s, quarter, mid);
-    ustr_del(t);
+    sink = ustr_slice_bytes_naive(s, quarter, mid).size;
   }
 
   double t0 = _now_sec();
   for (int i = 0; i < iters; i++) {
-    char* t = ustr_slice(s, quarter, mid);
-    ustr_del(t);
+    sink = ustr_slice_bytes(s, quarter, mid).size;
   }
   double t_popcnt = _now_sec() - t0;
 
   t0 = _now_sec();
   for (int i = 0; i < iters; i++) {
-    char* t = ustr_slice_naive(s, quarter, mid);
-    ustr_del(t);
+    sink = ustr_slice_bytes_naive(s, quarter, mid).size;
   }
   double t_naive = _now_sec() - t0;
 
+  (void)sink;
   double speedup = t_naive / t_popcnt;
   printf("%-20s  %8zu bytes  naive: %8.1f ns  popcnt: %8.1f ns  speedup: %.2fx\n", label, sz, t_naive / iters * 1e9,
          t_popcnt / iters * 1e9, speedup);
@@ -197,11 +195,11 @@ static char* _make_cjk(size_t sz) {
 
 int main(void) {
   size_t sizes[] = {64, 256, 1024, 4096, 65536, 1048576};
-  int nsizes = (int)(sizeof(sizes) / sizeof(sizes[0]));
+  size_t size_count = sizeof(sizes) / sizeof(sizes[0]);
 
-  printf("=== Validation benchmark (scalar vs NEON) ===\n\n");
+  printf("=== Validation benchmark (scalar vs SIMD) ===\n\n");
 
-  for (int si = 0; si < nsizes; si++) {
+  for (size_t si = 0; si < size_count; si++) {
     size_t sz = sizes[si];
     char* buf = (char*)malloc(sz);
 
@@ -226,7 +224,7 @@ int main(void) {
 
   printf("=== ustr_size benchmark (naive vs popcnt) ===\n\n");
 
-  for (int si = 0; si < nsizes; si++) {
+  for (size_t si = 0; si < size_count; si++) {
     size_t sz = sizes[si];
     _bench_cplen("ascii", sz, _make_ascii);
     _bench_cplen("mixed", sz, _make_mixed);
@@ -234,9 +232,9 @@ int main(void) {
     printf("\n");
   }
 
-  printf("=== ustr_slice benchmark (naive vs popcnt) ===\n\n");
+  printf("=== ustr_slice_bytes benchmark (naive vs popcnt) ===\n\n");
 
-  for (int si = 0; si < nsizes; si++) {
+  for (size_t si = 0; si < size_count; si++) {
     size_t sz = sizes[si];
     _bench_slice("ascii", sz, _make_ascii);
     _bench_slice("mixed", sz, _make_mixed);

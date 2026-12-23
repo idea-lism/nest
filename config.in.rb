@@ -25,7 +25,7 @@ lib "ustr",
   srcs: %w[src/ustr.c src/ustr_neon.c src/ustr_avx.c src/xmalloc.c]
 
 amalgamate "build/nest_runtime.c",
-  src: %w[src/ustr.c src/ustr_neon.c src/ustr_avx.c src/darray.c src/tree.c src/ll_parser.c src/lexer.c],
+  src: %w[src/xmalloc.c src/ustr.c src/ustr_neon.c src/ustr_avx.c src/darray.c src/tree.c src/ll_parser.c src/lexer.c],
   include_dirs: %w[src],
   static: true
 
@@ -34,7 +34,7 @@ gen_str_header "build/nest_syntax.inc", from: "doc/nest_syntax.md"
 gen_str_header "build/nest_reference.inc", from: "specs/bootstrap.nest"
 
 exe "nest",
-  srcs: %w[src/nest.c src/run.c src/print.c src/lexer.c src/ll_parser.c src/tree.c src/header_gen.c src/main_gen.c src/tree_gen.c src/post_process.c src/parse.c src/c_keyword.c src/vpa_gen.c src/ll.c src/ll_gen.c src/aut_gen.c src/aut.c src/re.c src/re_ir.c src/symtab.c src/codegen.c src/bitset.c src/darray.c src/xmalloc.c],
+  srcs: %w[src/nest.c src/run.c src/print.c src/lexer.c src/ll_parser.c src/tree.c src/header_gen.c src/main_gen.c src/tree_gen.c src/post_process.c src/parse.c src/c_keyword.c src/vpa_gen.c src/ll.c src/ll_gen.c src/aut_gen.c src/aut.c src/re.c src/re_ir.c src/symtab.c src/codegen.c src/bitset.c src/darray.c],
   deps: %w[ustr mir],
   order_deps: %w[build/nest_runtime.inc build/nest_syntax.inc build/nest_reference.inc]
 
@@ -43,11 +43,14 @@ exe "bench_ustr",
   deps: %w[ustr]
 
 exe "test_ustr",
-  srcs: %w[test/test_ustr.c src/ustr_naive.c],
+  srcs: %w[test/test_ustr.c],
   deps: %w[ustr]
 
 exe "test_xmalloc",
   srcs: %w[test/test_xmalloc.c src/xmalloc.c]
+
+exe "test_darray",
+  srcs: %w[test/test_darray.c src/darray.c src/xmalloc.c]
 
 exe "test_bitset",
   srcs: %w[test/test_bitset.c src/bitset.c src/xmalloc.c]
@@ -59,23 +62,23 @@ exe "test_aut",
   srcs: %w[test/test_aut.c src/bitset.c src/darray.c src/xmalloc.c]
 
 exe "test_aut_gen",
-  srcs: %w[test/test_aut_gen.c src/aut_gen.c src/aut.c src/re.c src/re_ir.c src/codegen.c src/bitset.c src/darray.c src/xmalloc.c],
+  srcs: %w[test/test_aut_gen.c src/aut_gen.c src/aut.c src/re.c src/re_ir.c src/codegen.c src/bitset.c src/darray.c],
   deps: %w[ustr mir]
 
 exe "test_vpa_gen",
-  srcs: %w[test/test_vpa_gen.c src/vpa_gen.c src/lexer.c src/tree.c src/aut_gen.c src/aut.c src/re.c src/re_ir.c src/symtab.c src/codegen.c src/bitset.c src/darray.c src/xmalloc.c],
+  srcs: %w[test/test_vpa_gen.c src/vpa_gen.c src/lexer.c src/tree.c src/aut_gen.c src/aut.c src/re.c src/re_ir.c src/symtab.c src/codegen.c src/bitset.c src/darray.c],
   deps: %w[ustr mir]
 
 exe "test_lexer",
-  srcs: %w[test/test_lexer.c src/lexer.c src/vpa_gen.c src/ll_parser.c src/tree.c src/ll.c src/ll_gen.c src/aut_gen.c src/aut.c src/re.c src/re_ir.c src/symtab.c src/codegen.c src/bitset.c src/darray.c src/xmalloc.c],
+  srcs: %w[test/test_lexer.c src/lexer.c src/vpa_gen.c src/ll_parser.c src/tree.c src/ll.c src/ll_gen.c src/aut_gen.c src/aut.c src/re.c src/re_ir.c src/symtab.c src/codegen.c src/bitset.c src/darray.c],
   deps: %w[ustr mir]
 
 exe "test_re",
-  srcs: %w[test/test_re.c src/re.c src/aut.c src/bitset.c src/darray.c src/xmalloc.c],
+  srcs: %w[test/test_re.c src/re.c src/aut.c src/bitset.c src/darray.c],
   deps: %w[ustr]
 
 exe "test_re_ir",
-  srcs: %w[test/test_re_ir.c src/re.c src/re_ir.c src/aut.c src/bitset.c src/darray.c src/xmalloc.c],
+  srcs: %w[test/test_re_ir.c src/re.c src/re_ir.c src/aut.c src/bitset.c src/darray.c],
   deps: %w[ustr]
 
 exe "test_c_keyword",
@@ -88,24 +91,28 @@ exe "test_ll_parser",
   srcs: %w[test/test_ll_parser.c src/tree.c src/ll.c src/ll_gen.c src/codegen.c src/bitset.c src/darray.c src/xmalloc.c],
   deps: %w[mir]
 
+exe "test_tree",
+  srcs: %w[test/test_tree.c src/tree.c src/darray.c src/xmalloc.c]
+
 exe "test_tree_gen",
   srcs: %w[test/test_tree_gen.c src/tree_gen.c src/symtab.c src/ll_parser.c src/tree.c src/ll.c src/ll_gen.c src/codegen.c src/bitset.c src/darray.c src/xmalloc.c],
   deps: %w[mir]
 
 exe "test_parse",
-  srcs: %w[test/test_parse.c src/parse.c src/ll.c src/aut_gen.c src/aut.c src/re.c src/re_ir.c src/symtab.c src/codegen.c src/bitset.c src/darray.c src/xmalloc.c],
+  srcs: %w[test/test_parse.c src/parse.c src/ll.c src/aut_gen.c src/aut.c src/re.c src/re_ir.c src/symtab.c src/codegen.c src/bitset.c src/darray.c],
   deps: %w[ustr mir]
 
 exe "test_post_process",
-  srcs: %w[test/test_post_process.c src/post_process.c src/parse.c src/c_keyword.c src/ll.c src/aut.c src/re.c src/re_ir.c src/symtab.c src/bitset.c src/darray.c src/xmalloc.c],
+  srcs: %w[test/test_post_process.c src/post_process.c src/parse.c src/c_keyword.c src/ll.c src/aut.c src/re.c src/re_ir.c src/symtab.c src/bitset.c src/darray.c],
   deps: %w[ustr]
 
 exe "test_bootstrap",
-  srcs: %w[test/test_bootstrap.c src/post_process.c src/parse.c src/c_keyword.c src/lexer.c src/vpa_gen.c src/ll_parser.c src/tree.c src/ll.c src/ll_gen.c src/aut_gen.c src/aut.c src/re.c src/re_ir.c src/symtab.c src/codegen.c src/bitset.c src/darray.c src/xmalloc.c],
+  srcs: %w[test/test_bootstrap.c src/post_process.c src/parse.c src/c_keyword.c src/lexer.c src/vpa_gen.c src/ll_parser.c src/tree.c src/ll.c src/ll_gen.c src/aut_gen.c src/aut.c src/re.c src/re_ir.c src/symtab.c src/codegen.c src/bitset.c src/darray.c],
   deps: %w[ustr mir]
 
 exe "test_nest", # runs `nest`
-  srcs: %w[test/test_nest.c src/xmalloc.c]
+  srcs: %w[test/test_nest.c],
+  order_deps: %W[#{BUILDDIR}/nest]
 
 exe "test_codegen",
   srcs: %w[test/test_codegen.c src/codegen.c src/darray.c src/xmalloc.c],

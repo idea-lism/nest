@@ -1,0 +1,22 @@
+------
+@name "f"
+  @name "a"
+  @name "b"
+  @char " "
+  @char "x"
+  @char " "
+    @char "y"
+  @char " "
+@name "g"
+------
+main
+  function
+    @name
+    params
+      @name
+      @name
+    body
+  function
+    @name
+    params
+    body

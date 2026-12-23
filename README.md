@@ -4,7 +4,7 @@ Super fast parser generator.
 
 ## Build
 
-Requires Ruby, [Ninja](https://ninja-build.org/), and `unzip`.
+Requires Ruby and [Ninja](https://ninja-build.org/).
 
 ```
 ruby config.rb debug    # or: ruby config.rb release

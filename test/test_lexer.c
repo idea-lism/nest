@@ -135,18 +135,20 @@ typedef struct {
   int32_t state;
 } HookUser;
 
+static bool has_state = true; // of the hooks
+
 // Depends on the matched text and the state, not on the position. `w` and `u` change the state.
-static int32_t _edit_hook(void* data, int32_t hook_id, Span span) {
+static uint32_t _edit_hook(void* data, int32_t hook_id, Span span) {
   HookUser* user = data;
   int32_t sum = hook_id + user->state;
   for (int32_t i = span.start; i < span.end; i++) {
     sum += ustr_cp_at(user->text, i);
   }
-  int32_t letter = hook_id - HOOK_ID_BUILTIN_COUNT + 'a';
-  if (letter == 'w' || letter == 'u') {
+  int32_t letter = hook_id - HOOK_ID_FIRST_USER + 'a';
+  if (has_state && (letter == 'w' || letter == 'u')) {
     user->state = (user->state * 3 + sum) % 5;
   }
-  return sum % 4;
+  return (uint32_t)sum % 4;
 }
 
 static int32_t _save_user(void* data) { return ((HookUser*)data)->state; }
@@ -185,8 +187,9 @@ static char* _text(Version* v) {
 
 static uint32_t _run_text(LexCode* code, Compiled* c, Tree* tree, Version* v, const LexEdit* edit) {
   char* s = _text(v);
-  HookUser user = {.text = s, .state = edit ? 3 : 0}; // something left over
-  uint32_t version = lex_run(code, &c->code, tree, s, edit, (LexUser){&user, _save_user, _load_user});
+  HookUser user = {.text = s, .state = edit && has_state ? 3 : 0}; // something left over
+  LexUser lex_user = has_state ? (LexUser){&user, _save_user, _load_user} : (LexUser){&user, NULL, NULL};
+  uint32_t version = lex_run(code, &c->code, tree, s, edit, lex_user);
   ustr_del(s);
   return version;
 }
@@ -300,6 +303,7 @@ static void test_edits(void) {
   for (int32_t round = 0; round < 1000; round++) {
     char src[2048];
     int32_t is_nested = round % 2;
+    has_state = round % 4 < 2;
     _random_scopes(&seed, src);
     if (is_nested) {
       strcpy(src, NESTED);

@@ -55,7 +55,8 @@ nest/
 │   ├── ustr.c / ustr.h       # fat-pointer UTF-8 string, codepoint iterator, slicing
 │   ├── ustr_neon.c           # NEON UTF-8 validation
 │   ├── ustr_avx.c            # AVX2 UTF-8 validation
-│   ├── ustr_naive.c          # portable UTF-8 validation (used by tests)
+│   ├── ustr_naive.c          # what the ustr benchmark compares with
+│   ├── ustr_simd.h           # tables for ustr_neon.c and ustr_avx.c
 │   ├── ustr_intern.h         # shared interface for ustr backends
 │   └── xmalloc.c / xmalloc.h # abort-on-OOM wrappers and leak tracing
 │
@@ -70,7 +71,9 @@ nest/
 │   ├── test_lexer.c          # text -> lexer -> parser -> tree; random edits vs a full parse
 │   ├── ll_decode.h           # test helper: reads a tree back from its bytes
 │   ├── rand.h                # test helper: random numbers
-│   ├── test_bitset.c         # bitset set operations
+│   ├── cc.h                  # test helper: $CC
+│   ├── test_bitset.c         # random sets vs arrays of bool
+│   ├── test_darray.c         # grow, push, concat, insert, NULL
 │   ├── test_c_keyword.c      # keywords and near misses
 │   ├── test_codegen.c        # one MIR module, JIT and as compiled C
 │   ├── codegen_runtime.h     # runtime for test_codegen
@@ -78,15 +81,16 @@ nest/
 │   ├── test_ll_parser.c      # random sentences through the JIT vs an independent tree decoder; same module as C
 │   ├── ll_grammar.h          # test helper: grammars from strings, random grammars, PEG matcher
 │   ├── ll_sentence.h         # test helper: grammar -> JIT, random sentences with their expected tree
+│   ├── test_tree.c           # pieces and errors read back, numbers of any size
 │   ├── test_tree_gen.c       # spec example; random grammars walked with the compiled getters
 │   ├── test_parse.c          # structure, regexp matches, every error, bootstrap.nest, damaged sources
 │   ├── test_post_process.c   # every check, with positions
 │   ├── test_bootstrap.c      # the parser generated from bootstrap.nest vs parse.c
 │   ├── test_nest.c           # runs `nest`, compiles the headers: parse, edit, undo, hooks, errors
-│   ├── test_re.c             # ReRange add/merge/negate/ignore-case
-│   ├── test_re_ir.c          # ReIr emit/clone/literal build/validate
+│   ├── test_re.c             # ReRange add/merge/negate/ignore-case, escapes
+│   ├── test_re_ir.c          # runs each op and matches texts, fragments, clone, validate
 │   ├── test_symtab.c         # intern/find/get/count
-│   ├── test_ustr.c           # UTF-8 validation, slicing, iterator seek
+│   ├── test_ustr.c           # UTF-8 validation, SIMD vs scalar, slicing, iterator seek
 │   ├── test_xmalloc.c        # leak tracing via compiled child programs
 │   └── examples/             # end-to-end grammars, run by scripts/test_examples
 │
@@ -119,7 +123,8 @@ nest/
 │   └── lex_tricks.md         # lexer tips; partly stale
 │
 ├── scripts/
-│   ├── test                  # build + run every test_* binary
+│   ├── test                  # build, run every test_* binary and the examples
+│   ├── coverage              # HTML report of what the tests run
 │   ├── test_examples         # generated parsers on test/examples/
 │   ├── bench                 # build + run every bench_* binary
 │   ├── amalgamate.rb         # pastes the runtime into one file, for the generated header

@@ -241,7 +241,9 @@ static bool _check_predict(LlTable* t, LlRules rules) {
       if (_ref_first(&s, productions[j].symbols, 0)) {
         _ref_follow(&s, rules, (int32_t)i);
       }
-      assert(bitset_equal(s.terms, productions[j].predict));
+      for (uint32_t term_id = 0; term_id < 64; term_id++) {
+        assert(bitset_contains(s.terms, term_id) == bitset_contains(productions[j].predict, term_id));
+      }
       term_size += bitset_size(s.terms);
       bitset_or_into(all, s.terms);
       bitset_del(s.terms);

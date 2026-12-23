@@ -2,6 +2,7 @@
 
 #include "ustr.h"
 #include "ustr_intern.h"
+#include "ustr_simd.h"
 #include <arm_neon.h>
 #include <string.h>
 
@@ -16,74 +17,6 @@
 //   - A byte is a codepoint start iff it is NOT a continuation byte (10xxxxxx)
 //   - Detect via (byte >> 6) == 2, invert, then compress 16 lanes to 16 bits
 //     using AND with positional bit mask + pairwise add cascade (vpaddq_u8)
-
-#define TOO_SHORT (1 << 0)
-#define TOO_LONG (1 << 1)
-#define OVERLONG_3 (1 << 2)
-#define TOO_LARGE (1 << 3)
-#define SURROGATE (1 << 4)
-#define OVERLONG_2 (1 << 5)
-#define TOO_LARGE_1000 (1 << 6)
-#define OVERLONG_4 (1 << 6)
-#define TWO_CONTS (1 << 7)
-#define CARRY (TOO_SHORT | TOO_LONG | TWO_CONTS)
-
-static const uint8_t byte_1_high_tbl[16] = {
-    TOO_LONG,
-    TOO_LONG,
-    TOO_LONG,
-    TOO_LONG,
-    TOO_LONG,
-    TOO_LONG,
-    TOO_LONG,
-    TOO_LONG,
-    TWO_CONTS,
-    TWO_CONTS,
-    TWO_CONTS,
-    TWO_CONTS,
-    TOO_SHORT | OVERLONG_2,
-    TOO_SHORT,
-    TOO_SHORT | OVERLONG_3 | SURROGATE,
-    TOO_SHORT | TOO_LARGE | TOO_LARGE_1000 | OVERLONG_4,
-};
-
-static const uint8_t byte_1_low_tbl[16] = {
-    CARRY | OVERLONG_3 | OVERLONG_2 | OVERLONG_4,
-    CARRY | OVERLONG_2,
-    CARRY,
-    CARRY,
-    CARRY | TOO_LARGE,
-    CARRY | TOO_LARGE | TOO_LARGE_1000,
-    CARRY | TOO_LARGE | TOO_LARGE_1000,
-    CARRY | TOO_LARGE | TOO_LARGE_1000,
-    CARRY | TOO_LARGE | TOO_LARGE_1000,
-    CARRY | TOO_LARGE | TOO_LARGE_1000,
-    CARRY | TOO_LARGE | TOO_LARGE_1000,
-    CARRY | TOO_LARGE | TOO_LARGE_1000,
-    CARRY | TOO_LARGE | TOO_LARGE_1000,
-    CARRY | TOO_LARGE | TOO_LARGE_1000 | SURROGATE,
-    CARRY | TOO_LARGE | TOO_LARGE_1000,
-    CARRY | TOO_LARGE | TOO_LARGE_1000,
-};
-
-static const uint8_t byte_2_high_tbl[16] = {
-    TOO_SHORT,
-    TOO_SHORT,
-    TOO_SHORT,
-    TOO_SHORT,
-    TOO_SHORT,
-    TOO_SHORT,
-    TOO_SHORT,
-    TOO_SHORT,
-    TOO_LONG | OVERLONG_2 | TWO_CONTS | OVERLONG_3 | TOO_LARGE_1000 | OVERLONG_4,
-    TOO_LONG | OVERLONG_2 | TWO_CONTS | OVERLONG_3 | TOO_LARGE,
-    TOO_LONG | OVERLONG_2 | TWO_CONTS | SURROGATE | TOO_LARGE,
-    TOO_LONG | OVERLONG_2 | TWO_CONTS | SURROGATE | TOO_LARGE,
-    TOO_SHORT,
-    TOO_SHORT,
-    TOO_SHORT,
-    TOO_SHORT,
-};
 
 static const uint8_t bit_tbl_data[16] = {
     0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80,
@@ -142,7 +75,7 @@ static uint8x16_t _detect_leads(uint8x16_t input) {
   return vmvnq_u8(is_cont);
 }
 
-int ustr_validate(const uint8_t* data, size_t sz, uint8_t* marks) {
+int32_t ustr_validate(const uint8_t* data, size_t sz, uint8_t* marks) {
   uint8x16_t error = vmovq_n_u8(0);
   uint8x16_t prev_input = vmovq_n_u8(0);
   uint8x16_t prev_incomplete = vmovq_n_u8(0);

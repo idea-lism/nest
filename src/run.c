@@ -18,7 +18,7 @@ typedef struct {
   const char* text;
 } Stub;
 
-static int32_t _hook(void* data, int32_t hook_id, Span span) {
+static uint32_t _hook(void* data, int32_t hook_id, Span span) {
   Stub* stub = data;
   UstrByteSlice match = ustr_slice_bytes(stub->text, span.start, span.end);
   for (size_t i = 0; i < darray_size(stub->examples); i++) {
@@ -110,7 +110,7 @@ static void _accept(int64_t scanner) {
 static int64_t _holds(int64_t, int64_t) { return 0; } // never called: there are no lookaheads
 static int64_t _retreat(int64_t) { return 0; }
 
-static MIR_item_t _scanner(MIR_context_t ctx, ReIr* token_defs) {
+static MIR_item_t _scanner(MIR_context_t ctx, TokenDefs token_defs) {
   Aut* aut = aut_new();
   Re* re = re_new(aut);
   re_lparen(re);
@@ -161,7 +161,7 @@ static bool _split(int64_t (*scan)(int64_t, int64_t), const char* text) {
   return ok;
 }
 
-bool run_lexer(ReIr* token_defs, const char* text) {
+bool run_lexer(TokenDefs token_defs, const char* text) {
   MIR_context_t ctx = MIR_init();
   MIR_gen_init(ctx);
   MIR_module_t module = MIR_new_module(ctx, "nest");

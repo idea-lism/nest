@@ -4,11 +4,11 @@
 #include "../src/darray.h"
 #include "../src/re_ir.h"
 #include "aut_gen_runtime.h"
+#include "cc.h"
 
 #include <assert.h>
 #include <mir-gen.h>
-#include <stdlib.h>
-#include <string.h>
+#include <stdio.h>
 
 #define MAX_NODE_SIZE 64
 #define MAX_ACTION_SIZE 6
@@ -254,12 +254,12 @@ static int32_t _reads(const char* x, const char* y, const int32_t* input, int32_
   Re* re = re_new(aut);
   re_lparen(re);
   for (; *x; x++) {
-    re_append_ch(re, *x, (DebugInfo){0});
+    re_append_ch(re, *x);
   }
   re_action(re, 1);
   re_fork(re);
   for (; *y; y++) {
-    re_append_ch(re, *y, (DebugInfo){0});
+    re_append_ch(re, *y);
   }
   re_action(re, 2);
   re_rparen(re);
@@ -342,7 +342,7 @@ static void test_write_c(void) {
 
   static char output[65536];
   const char* bin = BUILD_DIR "/generated_aut";
-  const char* cc[] = {"cc", "-std=c23", "-I.", BUILD_DIR "/generated_aut.c", "-o", bin, NULL};
+  const char* cc[] = {_cc(), "-std=c23", "-I.", BUILD_DIR "/generated_aut.c", "-o", bin, NULL};
   assert(_run(cc, output, sizeof(output)) == 0);
   assert(_run((const char*[]){bin, NULL}, output, sizeof(output)) == 0);
 }

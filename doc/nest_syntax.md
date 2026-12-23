@@ -195,7 +195,7 @@ lambda_head = {
 A hook is a C function that you write. For the prefix `calc`:
 
 ```
-int32_t calc_hook_is_type(void* data, CalcSpan span);
+uint32_t calc_hook_is_type(void* data, CalcSpan span);
 ```
 
 `data` is what you gave to `calc_parse`, `span` is the match. The result matters in two places:
@@ -203,6 +203,7 @@ int32_t calc_hook_is_type(void* data, CalcSpan span);
 - Behind `&` or `!`: non-zero means that the condition holds. The hook may run for lines that lose in the end, so it must
   not change anything.
 - With an `%effect`: bit 0 chooses the first effect, bit 1 the second one, and so on. 0 chooses none.
+  At most 32 effects.
 
 ```
 %effect .check_quote = @plain_char | .end
@@ -359,6 +360,8 @@ next_line = @nl line?
 
 - Scopes, rules, tokens, hooks and tags are `[a-z_]\w*`.
 - Rules, tokens and tags become names in C, so they can't be C keywords. `true` can't name a scope either.
+- Names must stay different in C: rules in camel case (`foo_bar` = `fooBar`), tokens and scopes in upper case (`fooBar` =
+  `foobar`). `is` and names of the header, like `tree`, `span` or `error`, are taken.
 - The choices of a rule (`?`, `*`, `[ ... ]`) take at most 32 bits in total. Split a rule that needs more.
 
 ## Errors in the input

@@ -25,7 +25,7 @@ Each subsystem goes through the same three steps, never skipping:
 
 - **Removed already:** PEG backend, LLVM IR backend, token tree, `nest` CLI, coloring, memtab, header_writer, dead specs.
 - **Built and green:** `ustr`, `darray`, `bitset`, `symtab`, `xmalloc`, `re`, `re_ir`, `aut`, plus their tests. `ninja` succeeds.
-- **Stale:** `doc/lex_tricks.md`. Old binaries in `build/*/` still get picked up by `scripts/test` and abort.
+- **Stale:** `doc/lex_tricks.md`.
 - **Missing:** runtime source, generators (`vpa_gen`, LL(1)), CLI. `codegen.c` only has the MIR → C step.
 
 ## Target architecture (end state)
@@ -48,7 +48,6 @@ State legend: `[ ] todo · [~] in progress · [x] done · [!] blocked (design de
 ### Stage 1 — Remove
 
 #### P0 — Clean the tree `[ ]`
-- Delete stale build output (`rm -rf build`) so `scripts/test` stops running removed binaries; stale `.ll` / generated headers go with it.
 - Delete the stale part of `doc/lex_tricks.md`, "Hooks" — it describes the PEG/clang world. Trial runs stay.
 - Keep `.tmp/reports/parser_stack.md` and `codegen_stack.md` until their phases land.
 

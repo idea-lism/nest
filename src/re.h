@@ -11,9 +11,10 @@ typedef struct {
   int32_t start;
   int32_t end;
 } ReInterval;
+typedef ReInterval* ReIntervals;
 
 typedef struct {
-  ReInterval* ivs; // darray
+  ReIntervals ivs;
   bool negated;
 } ReRange;
 
@@ -26,9 +27,9 @@ void re_range_ic(ReRange* range);
 Re* re_new(Aut* aut);
 void re_del(Re* re);
 
-void re_append_ch(Re* re, int32_t codepoint, DebugInfo di);
-void re_append_ch_ic(Re* re, int32_t codepoint, DebugInfo di);
-void re_append_range(Re* re, ReRange* range, DebugInfo di);
+void re_append_ch(Re* re, int32_t codepoint);
+void re_append_ch_ic(Re* re, int32_t codepoint);
+void re_append_range(Re* re, ReRange* range);
 
 void re_append_group_s(ReRange* range);
 void re_append_group_d(ReRange* range);
@@ -43,4 +44,3 @@ void re_fork(Re* re);
 void re_rparen(Re* re);
 void re_action(Re* re, int32_t action_id);
 void re_loop_back(Re* re);
-int32_t re_cur_state(Re* re);

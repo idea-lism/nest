@@ -5,12 +5,14 @@
 #include "ll.h"
 #include "vpa.h"
 
+typedef char* Bytes;
+
 // `%example "text" .hook = ...`: what `nest p` takes as the result of the hook when it matches the text.
 typedef struct {
-  char* text; // darray, no NUL at the end
+  Bytes text; // no NUL at the end
   int32_t hook_id;
   VpaActionUnits effects; // NULL = `true`
-  int32_t result;         // set by post_process
+  uint32_t result;        // set by post_process
   int32_t source_line;
   int32_t source_col;
 } HookExample;

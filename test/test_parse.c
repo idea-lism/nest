@@ -378,6 +378,10 @@ static void test_regexps(void) {
       {"/a/", "A", -1},
       {"i/aé[b-c]Z/", "AéCz", 4},
       {"i/[^a]+/", "bcA", 2},
+      {"i/[acx-z]+/", "aCAcYb", 5},
+      {"i/[^ac]+/", "bBC", 2},
+      {"/a|[^\\{0}-\\{10FFFF}]/", "a", 1},
+      {"/[^\\{0}-\\{10FFFF}]/", "a", -1}, // matches nothing
       {"/\\{ID}-/", "a1-", 3},
       {"/\\{TWO}z/", "yyz", 3}, // the union stays inside
       {"/\\{TWO}z/", "x", -1},
@@ -401,6 +405,9 @@ static void test_regexps(void) {
 
 #define LL "\n[[ll]]\nmain = @a"
 #define VPA "[[vpa]]\nmain = {\n  EOF .end\n}\n[[ll]]\n"
+
+#define A4 "@a | @a | @a | @a | "
+#define A16 A4 A4 A4 A4
 
 static void test_errors(void) {
   static const struct {
@@ -467,6 +474,12 @@ static void test_errors(void) {
       {"[[vpa]]\n%effect .a = @a | .b" LL, "2:19: expected a @token, .begin, .end or .fail"},
       {"[[vpa]]\n%effect .a = @a |" LL, "2:18: expected a @token, .begin, .end or .fail"},
       {"[[vpa]]\n%effect .a = @a\n%effect .a = @b" LL, "3:9: the effects of .a are already defined"},
+      {"[[vpa]]\n%effect .a = " A16 A16 "@a" LL, "2:9: hook .a has 33 effects, at most 32 are allowed"},
+      // names in C: TOK_FOOBAR
+      {"[[vpa]]\nmain = {\n  /a/ @fooBar\n  /b/ @foobar\n}" LL,
+       "4:7: @foobar and @fooBar have the same name in C, rename one"},
+      {"[[vpa]]\n%effect .h = @xy | @xY" LL, "2:20: @xY and @xy have the same name in C, rename one"},
+      {"[[vpa]]\nmain = {\n  /a/ @ab\n}\n[[ll]]\nmain = @aB", "6:8: @aB and @ab have the same name in C, rename one"},
       {"[[vpa]]\nmain = {\n  true\n}" LL, "3:3: undefined scope true"},
       {"[[vpa]]\n%example .a = true" LL, "2:10: expected a string"},
       {"[[vpa]]\n%example /a/ .a = true" LL, "2:10: expected a string"},

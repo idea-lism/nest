@@ -10,7 +10,6 @@ Aut* aut_new(void) {
   Aut* a = XCALLOC(1, sizeof(Aut));
   a->nfa_actions = darray_new(sizeof(NfaAction), 0);
   a->conditional_actions = darray_new(sizeof(int32_t), 0);
-  a->max_state = -1;
   return a;
 }
 
@@ -32,7 +31,7 @@ static void _track_state(Aut* a, int32_t s) {
   }
 }
 
-void aut_transition(Aut* a, TransitionDef tdef, DebugInfo di) {
+void aut_transition(Aut* a, TransitionDef tdef) {
   if (!a->nfa_trans) {
     a->nfa_trans = darray_new(sizeof(NfaTrans), 0);
   }
@@ -41,8 +40,6 @@ void aut_transition(Aut* a, TransitionDef tdef, DebugInfo di) {
                                 .to = tdef.to_state_id,
                                 .cp_start = tdef.cp_start,
                                 .cp_end = tdef.cp_end_inclusive,
-                                .line = di.source_file_line,
-                                .col = di.source_file_col,
                             }));
   _track_state(a, tdef.from_state_id);
   _track_state(a, tdef.to_state_id);
@@ -162,14 +159,16 @@ static int32_t _sets_add(Sets* sets, Numbers numbers) {
 
 // --- NFA to DFA ---
 
+typedef Accept* Accepts;
+
 typedef struct {
   Aut* aut;
   Numbers trans_starts; // by NFA state, in nfa_trans
   Numbers eps_starts;   // by NFA state, in eps_trans
-  Accept* accepts;      // by NFA state
+  Accepts accepts;      // by NFA state
   bool* is_seen;        // by NFA state
   Sets sets;            // of NFA states, a set is a DFA state
-  Accept* set_accepts;  // darray, by set
+  Accepts set_accepts;  // by set
 } Determinizer;
 
 static bool _accept_equal(Accept x, Accept y) { return x.conditionals == y.conditionals && x.action_id == y.action_id; }
@@ -181,9 +180,8 @@ static void _accept_merge(Accept* accept, Accept other) {
   }
 }
 
-static Accept* _nfa_accepts(Aut* a, size_t state_size) {
-  Accept* accepts = darray_new(sizeof(Accept), state_size);
-  memset(accepts, 0, state_size * sizeof(Accept));
+static Accepts _nfa_accepts(Aut* a, size_t state_size) {
+  Accepts accepts = darray_new(sizeof(Accept), state_size);
   for (size_t i = 0; i < darray_size(a->nfa_actions); i++) {
     NfaAction* n = &a->nfa_actions[i];
     int32_t bit = _conditional_bit(a, n->action_id);
@@ -255,7 +253,7 @@ static int32_t _close(Determinizer* d, Numbers* states) {
 }
 
 // Transitions are added from left to right: extend the last one if possible.
-static void _push_trans(DfaTrans** transitions, DfaTrans trans) {
+static void _push_trans(DfaTransitions* transitions, DfaTrans trans) {
   size_t size = darray_size(*transitions);
   DfaTrans* last = size ? &(*transitions)[size - 1] : NULL;
   if (last && last->from == trans.from && last->to == trans.to && last->cp_end + 1 == trans.cp_start &&
@@ -266,7 +264,7 @@ static void _push_trans(DfaTrans** transitions, DfaTrans trans) {
   }
 }
 
-static void _add_dfa_trans(Determinizer* d, int32_t from, NfaTrans* moves, Numbers* splits, Numbers* states) {
+static void _add_dfa_trans(Determinizer* d, int32_t from, NfaTransitions moves, Numbers* splits, Numbers* states) {
   *splits = darray_grow(*splits, 0);
   for (size_t i = 0; i < darray_size(moves); i++) {
     darray_push(*splits, moves[i].cp_start);
@@ -313,7 +311,7 @@ static void _determinize(Aut* a) {
 
   Numbers states = darray_new(sizeof(int32_t), 0);
   Numbers splits = darray_new(sizeof(int32_t), 0);
-  NfaTrans* moves = darray_new(sizeof(NfaTrans), 0);
+  NfaTransitions moves = darray_new(sizeof(NfaTrans), 0);
   _see(&d, &states, 0);
   _close(&d, &states);
   a->initial_accept = d.set_accepts[0];
@@ -343,8 +341,8 @@ static void _determinize(Aut* a) {
 // --- Minimization: split classes of states until all states of a class behave the same ---
 
 // The transitions of each state, to classes instead of states.
-static DfaTrans* _class_trans(Aut* a, const int32_t* classes) {
-  DfaTrans* transitions = darray_new(sizeof(DfaTrans), 0);
+static DfaTransitions _class_trans(Aut* a, const int32_t* classes) {
+  DfaTransitions transitions = darray_new(sizeof(DfaTrans), 0);
   for (size_t i = 0; i < darray_size(a->dfa_trans); i++) {
     DfaTrans trans = a->dfa_trans[i];
     trans.to = classes[trans.to];
@@ -355,7 +353,7 @@ static DfaTrans* _class_trans(Aut* a, const int32_t* classes) {
 
 // Split by behaviour, returns the number of classes. Classes are numbered in the order of their first states.
 static int32_t _split(Aut* a, int32_t* classes) {
-  DfaTrans* transitions = _class_trans(a, classes);
+  DfaTransitions transitions = _class_trans(a, classes);
   Sets behaviours = _sets_new();
   Numbers behaviour = darray_new(sizeof(int32_t), 0);
   size_t at = 0;
@@ -392,7 +390,7 @@ static int32_t* _minimize(Aut* a) {
     class_size = _split(a, classes);
   }
   // The first state of each class stays.
-  DfaTrans* transitions = _class_trans(a, classes);
+  DfaTransitions transitions = _class_trans(a, classes);
   size_t size = 0;
   int32_t next_class = 0;
   size_t at = 0;
@@ -413,15 +411,13 @@ static int32_t* _minimize(Aut* a) {
 }
 
 void aut_optimize(Aut* a) {
-  if (a->max_state >= 0) {
-    _determinize(a);
-    XFREE(_minimize(a));
-  }
-  a->optimized = 1;
+  _determinize(a);
+  XFREE(_minimize(a));
+  a->is_optimized = true;
 }
 
-int32_t aut_dfa_nstates(Aut* a) {
-  if (!a->optimized) {
+int32_t aut_dfa_state_size(Aut* a) {
+  if (!a->is_optimized) {
     _determinize(a);
   }
   return a->dfa_state_size;
@@ -464,7 +460,7 @@ MergedAut aut_merge(const AutInput* inputs, size_t input_size) {
     all->dfa_state_size += aut->dfa_state_size;
   }
   int32_t* classes = _minimize(all);
-  all->optimized = 1;
+  all->is_optimized = true;
   for (size_t i = 0; i < input_size; i++) {
     merged.starts[i].state = classes[merged.starts[i].state];
   }

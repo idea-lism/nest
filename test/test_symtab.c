@@ -1,3 +1,4 @@
+#include "../src/darray.h"
 #include "../src/symtab.h"
 
 #include <assert.h>
@@ -16,14 +17,6 @@ TEST(test_init_free) {
   Symtab st = {0};
   symtab_init(&st, 0);
   assert(symtab_count(&st) == 0);
-  symtab_free(&st);
-}
-
-TEST(test_init_fn) {
-  Symtab st = {0};
-  symtab_init(&st, 0);
-  assert(symtab_count(&st) == 0);
-  assert(symtab_find(&st, "x") == -1);
   symtab_free(&st);
 }
 
@@ -145,6 +138,25 @@ TEST(test_get_stable_after_growth) {
   symtab_free(&st);
 }
 
+TEST(test_intern_f) {
+  Symtab st = {0};
+  symtab_init(&st, 5);
+  char name[401];
+  memset(name, 'x', 400);
+  name[400] = 0;
+  assert(symtab_intern_f(&st, "%s.%d", "lit", 7) == 5);
+  assert(symtab_intern_f(&st, "%.*s", 300, name) == 6);
+  assert(symtab_intern_f(&st, "%s", name) == 7); // differs only behind 300
+  size_t bytesize = darray_size(st.buf);
+  assert(symtab_intern_f(&st, "lit.%s", "7") == 5); // nothing is added
+  assert(symtab_intern_f(&st, "%s", name) == 7);
+  assert(symtab_count(&st) == 3 && darray_size(st.buf) == bytesize);
+  assert(symtab_intern(&st, "next") == 8);
+  assert(strcmp(symtab_get(&st, 5), "lit.7") == 0 && strcmp(symtab_get(&st, 7), name) == 0);
+  assert(strcmp(symtab_get(&st, 8), "next") == 0 && symtab_find(&st, "lit.7") == 5);
+  symtab_free(&st);
+}
+
 TEST(test_double_free) {
   Symtab st = {0};
   symtab_init(&st, 0);
@@ -172,7 +184,6 @@ TEST(test_start_num) {
 int main(void) {
   printf("test_symtab:\n");
   RUN(test_init_free);
-  RUN(test_init_fn);
   RUN(test_intern_single);
   RUN(test_intern_dedup);
   RUN(test_intern_multiple);
@@ -183,6 +194,7 @@ int main(void) {
   RUN(test_prefixed_keys);
   RUN(test_many_entries);
   RUN(test_get_stable_after_growth);
+  RUN(test_intern_f);
   RUN(test_double_free);
   RUN(test_start_num);
   printf("all ok\n");

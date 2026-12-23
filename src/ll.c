@@ -183,20 +183,21 @@ static void _predict(LlTable* t, LlRow* row, LlProduction* production) {
   bitset_or_into(next, row->follow);
   for (size_t i = darray_size(production->symbols); i-- > 0;) {
     LlSymbol symbol = production->symbols[i];
-    if (_definition(t, symbol)) {
-      _definition(t, symbol)->reachable |= row->reachable;
+    LlRow* definition = _definition(t, symbol);
+    if (definition) {
+      definition->reachable |= row->reachable;
     }
     if (symbol < 0) {
-      bitset_or_into(_row(t, symbol)->follow, next);
+      bitset_or_into(definition->follow, next);
     }
-    if (symbol > 0 || !_row(t, symbol)->nullable) {
+    if (symbol > 0 || !definition->nullable) {
       bitset_del(next);
       next = bitset_new();
     }
     if (symbol > 0) {
       bitset_add_bit(next, (uint32_t)symbol);
     } else {
-      bitset_or_into(next, _row(t, symbol)->first);
+      bitset_or_into(next, definition->first);
     }
   }
   bitset_del(production->predict);
