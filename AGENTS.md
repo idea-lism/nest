@@ -67,6 +67,7 @@ nest/
 │   ├── ll_decode.h           # test helper: reads a tree back from its bytes
 │   ├── rand.h                # test helper: random numbers
 │   ├── cc.h                  # test helper: $CC
+│   ├── crlf.h                # test helper: line ends of programs on Windows
 │   ├── test_bitset.c         # random sets vs arrays of bool
 │   ├── test_darray.c         # grow, push, concat, insert, NULL
 │   ├── test_c_keyword.c      # keywords and near misses

@@ -8,6 +8,7 @@
 
 #include "../build/subprocess.h"
 #include "cc.h"
+#include "crlf.h"
 
 #define TEST(name) static void name(void)
 #define RUN(name)                                                                                                      \
@@ -73,6 +74,7 @@ static char* _run_with(const char* option, const char* src, int* exit_code) {
     total += n;
   }
   out[total] = '\0';
+  crlf_to_lf(out);
   subprocess_destroy(&proc);
 
   remove(SRC_PATH);

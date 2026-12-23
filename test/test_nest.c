@@ -1,5 +1,6 @@
 // The `nest` command: grammars in, a program that uses the generated headers out.
 #include "../build/subprocess.h"
+#include "crlf.h"
 
 #include <assert.h>
 #include <stdint.h>
@@ -29,15 +30,7 @@ static int _sh(const char* script) {
                            &proc) == 0);
   size_t size = fread(output, 1, sizeof(output) - 1, subprocess_stdout(&proc));
   output[size] = '\0';
-#ifdef _WIN32 // what programs print in text mode
-  char* end = output;
-  for (char* c = output; *c; c++) {
-    if (c[0] != '\r' || c[1] != '\n') {
-      *end++ = *c;
-    }
-  }
-  *end = '\0';
-#endif
+  crlf_to_lf(output);
   int exit_code;
   assert(subprocess_join(&proc, &exit_code) == 0);
   subprocess_destroy(&proc);
