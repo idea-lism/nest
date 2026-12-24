@@ -20,6 +20,7 @@
 #include "../build/nest_runtime.inc"
 #include "../build/nest_syntax.inc"
 #include "../build/nest_tricks.inc"
+#include "../build/nest_usage.inc"
 
 #define MAX_PREFIX_SIZE 64
 
@@ -29,10 +30,26 @@
         "  nest c <grammar.nest> -p <prefix>  write <prefix>.h\n"
         "  nest p <grammar.nest>              parse stdin, print its tree\n"
         "  nest l <token_defs.txt> [-m i]     split stdin into tokens, by one regexp per line\n"
-        "  nest h                             explain the syntax of grammars, and lexer tricks\n"
+        "  nest h syntax                      explain the syntax of grammars\n"
+        "  nest h tricks                      solve hard cases in the lexer\n"
+        "  nest h usage                       use the generated code\n"
         "  nest r                             print the grammar of grammars\n",
         stderr);
   exit(2);
+}
+
+static bool _help(const char* topic) {
+  if (strcmp(topic, "syntax") == 0) {
+    return printf("%s\n## The complete grammar of .nest files\n\n```nest\n%s```\n", (const char*)NEST_SYNTAX,
+                  (const char*)NEST_REFERENCE) >= 0;
+  }
+  if (strcmp(topic, "tricks") == 0) {
+    return fputs((const char*)NEST_TRICKS, stdout) >= 0;
+  }
+  if (strcmp(topic, "usage") == 0) {
+    return fputs((const char*)NEST_USAGE, stdout) >= 0;
+  }
+  _usage();
 }
 
 static bool _report(const char* path) {
@@ -206,8 +223,8 @@ int main(int argc, char** argv) {
   _setmode(_fileno(stdout), _O_BINARY);
   _setmode(_fileno(stderr), _O_BINARY);
 #endif
-  if (argc == 2 && strcmp(argv[1], "h") == 0) {
-    return printf("%s\n%s", (const char*)NEST_SYNTAX, (const char*)NEST_TRICKS) < 0;
+  if (argc == 3 && strcmp(argv[1], "h") == 0) {
+    return !_help(argv[2]);
   }
   if (argc == 2 && strcmp(argv[1], "r") == 0) {
     return fputs((const char*)NEST_REFERENCE, stdout) < 0;

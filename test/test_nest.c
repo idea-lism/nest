@@ -396,17 +396,29 @@ static void test_lex(void) {
   _expect_tokens("a", "", "\\377", "stdin: invalid UTF-8 at byte 0\n");
 }
 
-// --- nest h, nest r ---
+// --- nest h, nest r: the documents ---
 
 static void test_docs(void) {
   _expect_ok(DIR "/../nest r | cmp - specs/bootstrap.nest");
-  _expect_ok("(cat doc/nest_syntax.md; echo; cat doc/lex_tricks.md) > " DIR "/doc.md");
-  _expect_ok(DIR "/../nest h | cmp - " DIR "/doc.md");
-  // the grammar in it works
+  _expect_ok("(cat doc/nest_syntax.md; printf '\\n## The complete grammar of .nest files\\n\\n```nest\\n'; "
+             "cat specs/bootstrap.nest; echo '```') > " DIR "/doc.md");
+  _expect_ok(DIR "/../nest h syntax | cmp - " DIR "/doc.md");
+  _expect_ok(DIR "/../nest h tricks | cmp - doc/lex_tricks.md");
+  _expect_ok(DIR "/../nest h usage | cmp - doc/usage.md");
+  _expect_error(DIR "/../nest h", "usage:");
+  // the grammar of the syntax works
   _expect_ok("awk '/^```nest$/ {n = 1; next} /^```/ {n = 0} n' doc/nest_syntax.md > " DIR "/doc.nest");
   _expect_output("printf 'let x = (1 + 2) * y;\\nprint \"hi\\134n\";\\n' | " DIR "/../nest p " DIR
                  "/doc.nest | grep -c @",
                  "15\n");
+  // the program of the usage prints what is written there
+#define BLOCK(language, path) "awk '/^```" language "$/ {n = 1; next} /^```/ {n = 0} n' doc/usage.md > " DIR path
+  _expect_ok(BLOCK("nest", "/conf.nest") " && " BLOCK("c", "/conf.c"));
+  _expect_ok("awk '/^```/ {n = 0} n; /^\\$ nest c/ {n = 1}' doc/usage.md > " DIR "/conf.expected");
+  _expect_ok("cd " DIR " && ../nest c conf.nest -p conf && " CC
+             "-std=c11 conf.c -o conf && ./conf > conf.actual && tr -d '\\r' < conf.actual | diff conf.expected -");
+  _expect_ok("cd " DIR " && printf 'a = 1;' > conf.txt && "
+             "${CC:-cc} -std=c11 -DCONF_IMPLEMENTATION -DCONF_MAIN -x c conf.h -o conf_main && ./conf_main conf.txt");
 }
 
 // --- examples/simple_nest ---

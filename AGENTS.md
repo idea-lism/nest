@@ -117,8 +117,9 @@ nest/
 │   └── example_test.md       # end-to-end test contract
 │
 ├── doc/
-│   ├── nest_syntax.md        # user syntax doc, printed by `nest h`
-│   └── lex_tricks.md         # lexer tips, printed by `nest h` too
+│   ├── nest_syntax.md        # user syntax doc, printed by `nest h syntax`
+│   ├── lex_tricks.md         # lexer tips, printed by `nest h tricks`
+│   └── usage.md              # how to use the generated code, printed by `nest h usage`
 │
 ├── scripts/
 │   ├── test                  # build, run every test_* binary and the examples

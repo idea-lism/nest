@@ -72,7 +72,7 @@ Try a grammar without a C compiler, then generate the parser:
 ```
 nest v lang.nest                 # check it
 nest p lang.nest < input.txt     # print the tree of an input
-nest c lang.nest -p lang         # write lang.h
+nest c lang.nest -p lang         # write lang.h, see nest h usage
 ```
 
 `#` starts a comment. A comma is the same as a line break: `sign = [@plus, @minus]`. Lines end with `\n` or `\r\n`.
