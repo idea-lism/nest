@@ -2,9 +2,55 @@
 
 Super fast parser generator.
 
+## Install
+
+Download the package for your system from the [releases](https://github.com/idea-lism/nest/releases/latest):
+
+| Package | Runs on |
+|---|---|
+| `nest-<version>-macos.tar.gz` | Apple silicon |
+| `nest-<version>-linux.tar.gz` | x86-64 with AVX2 |
+| `nest-<version>-windows.tar.gz` | x86-64 with AVX2 |
+
+It holds a single executable, with all documentation inside:
+
+```sh
+tar -xzf nest-*.tar.gz
+cd nest-*/
+./nest h usage
+```
+
+If macOS blocks it: `xattr -d com.apple.quarantine nest`.
+
+## Quick start
+
+A grammar, `sum.nest`:
+
+```nest
+[[vpa]]
+main = {
+  /\d+/ @number
+  "+" @plus
+  /\s+/
+  EOF .end
+}
+
+[[ll]]
+main = @number+<@plus>
+```
+
+Try it, then generate the parser. You need a C compiler only to use `sum.h`:
+
+```sh
+echo '1 + 2 + 3' | ./nest p sum.nest    # prints the tree
+./nest c sum.nest -p sum                # writes sum.h
+```
+
+Next: `./nest h syntax` for grammars, `./nest h usage` for a complete C program.
+
 ## Build
 
-Requires Ruby and [Ninja](https://ninja-build.org/).
+To build `nest` itself, you need clang, Ruby and [Ninja](https://ninja-build.org/).
 
 ```
 ruby config.rb debug    # or: ruby config.rb release
@@ -78,11 +124,13 @@ The generated `<prefix>.h`:
 - Provides `<prefix>_tok_name()`, the name of every `<PREFIX>_TOK_*` and `<PREFIX>_SCOPE_*` id
 - With `<PREFIX>_MAIN` defined, `main()` reads the file named by `argv[1]`, runs `<prefix>_parse()`, and prints errors, token list, and AST
 
-### Syntax reference
+### Documentation
 
 ```
-nest h    # show .nest syntax reference
-nest r    # show bootstrap.nest reference
+nest h syntax    # the syntax of grammars, and their complete grammar
+nest h tricks    # how to solve hard cases in the lexer
+nest h usage     # how to use the generated code
+nest r           # only the grammar of grammars
 ```
 
 ## Examples

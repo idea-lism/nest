@@ -98,9 +98,44 @@ jobs:
           name: release-windows
           path: dist/*.tar.gz
 
-  release:
+  # The packages on machines without the build tools: runs the example of `nest h usage`.
+  verify:
     if: startsWith(github.ref, 'refs/tags/')
     needs: [macos, linux, windows]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, name: macos }
+          - { os: ubuntu-22.04, name: linux }
+          - { os: ubuntu-24.04, name: linux }
+          - { os: windows-latest, name: windows }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-${{ matrix.name }}
+      - name: Run nest
+        run: |
+          tar -xzf nest-*.tar.gz
+          cd nest-*/
+          ./nest h syntax | grep '^## The complete grammar'
+          ./nest h tricks | grep '^# Lexer tricks'
+          ./nest h usage | tr -d '\r' > usage.md
+          awk '/^```nest$/ {n = 1; next} /^```/ {n = 0} n' usage.md > conf.nest
+          awk '/^```c$/ {n = 1; next} /^```/ {n = 0} n' usage.md > main.c
+          awk '/^```/ {n = 0} n; /^\$ nest c/ {n = 1}' usage.md > expected.txt
+          printf 'a = [1, b];' | ./nest p conf.nest
+          ./nest c conf.nest -p conf
+          gcc -std=c11 main.c -o main
+          ./main | tr -d '\r' | diff expected.txt -
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [verify]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -116,3 +151,4 @@ jobs:
         with:
           files: dist/*.tar.gz
           generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
