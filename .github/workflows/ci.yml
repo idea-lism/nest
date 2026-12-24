@@ -3,51 +3,31 @@ name: CI
 on:
   push:
     branches: [main, master]
-    tags: ['v*']
+    tags: ['v*', '!v*-*'] # candidates: prove.yml
   pull_request:
 
 env:
   MODE: ${{ startsWith(github.ref, 'refs/tags/') && 'release' || 'debug' }}
 
 jobs:
-  # Before anything of a release is built. vX.Y.Z-rc.N: the proofs.
-  # vX.Y.Z: a candidate of the same commit is published, so it has passed them and the rest.
-  prove:
+  # vX.Y.Z needs a candidate vX.Y.Z-rc.N of the same commit that has passed prove.yml.
+  proved:
     if: startsWith(github.ref, 'refs/tags/')
-    runs-on: ubuntu-24.04
-    env:
-      CC: clang-18
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0 # for the tags
       - name: Find the release candidate
-        if: ${{ !contains(github.ref_name, '-') }}
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          for tag in $(git tag --points-at HEAD --list "$GITHUB_REF_NAME-rc.*"); do
-            if gh release view "$tag"; then exit 0; fi
-          done
-          echo "::error::no published $GITHUB_REF_NAME-rc.N of this commit"
-          exit 1
-      - uses: ruby/setup-ruby@v1
-        if: contains(github.ref_name, '-')
-        with:
-          ruby-version: "3.3"
-      - name: Check the proofs
-        if: contains(github.ref_name, '-')
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build clang-18
-          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
-          export PATH="$HOME/.elan/bin:$PATH"
-          ruby config.rb release
-          ninja build/release/nest
-          scripts/prove
+          gh run list --workflow prove.yml --commit "$GITHUB_SHA" --status success --json headBranch --jq '.[].headBranch' > candidates
+          cat candidates
+          grep "^$GITHUB_REF_NAME-rc\." candidates || { echo "::error::no $GITHUB_REF_NAME-rc.N of this commit has passed prove.yml"; exit 1; }
 
   macos:
-    needs: prove
+    needs: proved
     if: ${{ !failure() && !cancelled() }} # it is skipped without a tag
     runs-on: macos-latest
     env:
@@ -76,7 +56,7 @@ jobs:
           path: dist/*.tar.gz
 
   linux:
-    needs: prove
+    needs: proved
     if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-24.04
     env:
@@ -107,7 +87,7 @@ jobs:
           path: dist/*.tar.gz
 
   windows:
-    needs: prove
+    needs: proved
     if: ${{ !failure() && !cancelled() }}
     runs-on: windows-latest
     env:
@@ -196,4 +176,3 @@ jobs:
         with:
           files: dist/*.tar.gz
           generate_release_notes: true
-          prerelease: ${{ contains(github.ref_name, '-') }}

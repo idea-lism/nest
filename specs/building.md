@@ -15,6 +15,6 @@ Additional verifications:
 CI:
 
 - .github/workflows/ci.yml runs `scripts/test` on macOS, Linux and Windows
-- a tag makes a release: `nest`, `README.md` and `LICENSE`
-  - `vX.Y.Z-rc.N`, a candidate: `scripts/prove` runs first, on Linux. Nothing is built if it fails
-  - `vX.Y.Z`: only on the commit of a published candidate
+- a release takes two tags on the same commit:
+  1. `vX.Y.Z-rc.N`, a candidate: .github/workflows/prove.yml runs `scripts/prove` on Linux, nothing else
+  2. `vX.Y.Z`: ci.yml makes the release, with `nest`, `README.md` and `LICENSE`. It fails if no candidate has passed

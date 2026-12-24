@@ -1,0 +1,29 @@
+name: Prove
+
+# A release candidate. ci.yml builds vX.Y.Z only if this has passed on its commit.
+on:
+  push:
+    tags: ['v*-rc.*']
+
+jobs:
+  prove:
+    runs-on: ubuntu-24.04
+    env:
+      CC: clang-18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+      - name: Install deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build clang-18
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Build nest
+        run: |
+          ruby config.rb release
+          ninja build/release/nest
+      - name: Check the proofs
+        run: scripts/prove
