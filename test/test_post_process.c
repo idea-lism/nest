@@ -410,6 +410,16 @@ static void test_scopes(void) {
        "8:3: scope s has more than one line that can match nothing"},
       {MAIN "s = '(' .begin {\n  '' .end\n  *m\n}\n*m = {\n  '' .end\n}" S_LL,
        "11:3: scope s has more than one line that can match nothing"},
+      // the scope is closed when .fail runs
+      {MAIN "s = '(' .begin {\n  ')' .end\n  EOF .end .fail\n}" S_LL,
+       "8:3: this line can match nothing, so .fail can't stand behind .end"},
+      {MAIN "s = '(' .begin {\n  ')' .end\n  '' .end @x .fail\n}" S_LL,
+       "8:3: this line can match nothing, so .fail can't stand behind .end"},
+      {MAIN "%effect .h = @x | .end\ns = '(' .begin {\n  ')' .end\n  EOF .h .fail\n}" S_LL,
+       "9:3: this line can match nothing, so .fail can't stand behind .end"},
+      {MAIN "%effect .h = .end | .fail\ns = '(' .begin {\n  ')' .end\n  EOF .h .end\n}" S_LL,
+       "9:3: this line can match nothing, so .fail can't stand behind .end"},
+      {MAIN "%effect .h = .fail | .end\ns = '(' .begin {\n  ')' .end .fail\n  EOF .h .end\n}" S_LL, NULL},
       // trials
       {TRY "t = {\n  ')' .end\n}" S_LL, NULL},
       {TRY "t = {\n  ')' .end\n  t\n}" S_LL, "11:3: scope t can't be called, it has no leader"},

@@ -423,6 +423,22 @@ static bool _has_hook(ParseState* ps, VpaActionUnits units, int32_t hook_id) {
   return false;
 }
 
+// Also as effects of user hooks. `has_ended`: an .end may have run before the units.
+static bool _can_fail_behind_end(ParseState* ps, VpaActionUnits units, bool* has_ended) {
+  for (size_t i = 0; i < darray_size(units); i++) {
+    if (units[i] == -HOOK_ID_END) {
+      *has_ended = true;
+    } else if (units[i] == -HOOK_ID_FAIL) {
+      if (*has_ended) {
+        return true;
+      }
+    } else if (units[i] < 0 && _can_fail_behind_end(ps, _effects(ps, -units[i]), has_ended)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 static bool _is_main(VpaScope* scope) { return strcmp(scope->name, "main") == 0; }
 
 static bool _has_leader(VpaScope* scope) { return scope->leader.action_units; }
@@ -502,6 +518,10 @@ static void _check_lines(ParseState* ps, VpaScope* scope) {
       // not as an effect: the hook may choose another one, and the lexer would stay here forever
       if (!_has_builtin(unit->action_units, HOOK_ID_END) && !_has_builtin(unit->action_units, HOOK_ID_FAIL)) {
         parse_error(ps, line, col, "this line can match nothing, so it needs .end or .fail");
+      }
+      // at the end of input, .fail would close the scope around the one it reports
+      if (_can_fail_behind_end(ps, unit->action_units, &(bool){false})) {
+        parse_error(ps, line, col, "this line can match nothing, so .fail can't stand behind .end");
       }
     }
     lookahead_size += _lookahead(ps, unit)->kind != VPA_LOOKAHEAD_NONE;

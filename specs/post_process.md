@@ -104,6 +104,8 @@ For each rule, compute nullable, FIRST and FOLLOW.
 - A leading `re` / `re_str` / `re_frag_id` before the scope bracket must match at least one character.
 - Inside `{ ... }`, after macro expansion, at most one `re` / `re_str` / `re_frag_id` may be empty.
   - An empty branch is a fallback action; the following action must be `.end` or `.fail`.
+- In a line that can match nothing, `EOF` included, no `.fail` behind an `.end`, effects of user hooks included: the scope
+  is closed already, so at the end of input `.fail` would close the one around it.
 - After macro expansion, a scope has at most 64 lines with a lookahead (`AUT_MAX_CONDITIONALS`), called leaders included. Plain lines are not limited.
 - Actions on a scope call are an error, e.g. `foo @x` inside a scope: only the called scope's own actions run.
 - Report scopes unreachable from `main`, by calls and lookaheads.

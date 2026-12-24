@@ -113,6 +113,7 @@ string = /"/ .begin {
 - A line without actions matches and drops its text.
 - A scope call has no actions of its own: write them behind the leader.
 - At most one line of a scope can match the empty text. It needs `.end` or `.fail`.
+- In that line and in the `EOF` line, `.fail` can't stand behind `.end`.
 
 ### Actions
 
