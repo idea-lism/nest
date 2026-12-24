@@ -31,14 +31,14 @@ amalgamate "build/nest_runtime.c",
 
 gen_str_header "build/nest_runtime.inc", from: "build/nest_runtime.c"
 gen_str_header "build/nest_syntax.inc", from: "doc/nest_syntax.md"
-gen_str_header "build/nest_tricks.inc", from: "doc/lex_tricks.md"
+gen_str_header "build/nest_skill.inc", from: "doc/skill.md"
 gen_str_header "build/nest_usage.inc", from: "doc/usage.md"
 gen_str_header "build/nest_reference.inc", from: "specs/bootstrap.nest"
 
 exe "nest",
   srcs: %w[src/nest.c src/run.c src/print.c src/lexer.c src/ll_parser.c src/tree.c src/header_gen.c src/main_gen.c src/tree_gen.c src/post_process.c src/parse.c src/c_keyword.c src/vpa_gen.c src/ll.c src/ll_gen.c src/aut_gen.c src/aut.c src/re.c src/re_ir.c src/symtab.c src/codegen.c src/bitset.c src/darray.c],
   deps: %w[ustr mir],
-  order_deps: %w[build/nest_runtime.inc build/nest_syntax.inc build/nest_tricks.inc build/nest_usage.inc build/nest_reference.inc]
+  order_deps: %w[build/nest_runtime.inc build/nest_syntax.inc build/nest_skill.inc build/nest_usage.inc build/nest_reference.inc]
 
 exe "bench_ustr",
   srcs: %w[test/bench_ustr.c src/ustr_naive.c],

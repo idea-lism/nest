@@ -239,7 +239,7 @@ ConfUser user = {.data = &state, .save = save, .load = load};
 - A hook may only depend on its match and this state: an edit doesn't run it again in scopes that it keeps.
 - To read the match, keep the text in `data`. Before `conf_edit`, put the new text there.
 
-`nest h tricks` has a complete example, under "Counting in hooks".
+`nest h skill` has a complete example, under "Counting in hooks".
 
 ## Trying it out
 

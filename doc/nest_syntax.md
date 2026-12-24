@@ -70,7 +70,7 @@ string_part = [
 Try a grammar without a C compiler, then generate the parser:
 
 ```
-nest v lang.nest                 # check it
+nest v lang.nest                 # check it. nest h skill tells what it can't see
 nest p lang.nest < input.txt     # print the tree of an input
 nest c lang.nest -p lang         # write lang.h, see nest h usage
 ```

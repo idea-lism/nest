@@ -1,6 +1,135 @@
-# Lexer tricks
+# Skill: tricks and caveats
 
-## Trial runs
+- [Caveats](#caveats): grammars that `nest` accepts, but that read the text wrongly or slowly. Check yours against them.
+- [Tricks](#tricks): what to do when regexps are not enough.
+
+## Caveats
+
+### Wrong tokens
+
+`nest` can't know what you mean, so there is no message for these. Try `nest p` on small inputs.
+
+| Grammar | What happens | Instead |
+|---|---|---|
+| `/[a-z]+/ @name` before `"if" @kw_if` | `if` is always a name: of equally long matches, the first line wins | keywords first |
+| `"if" !/\w/ @kw_if` before a name line | works, but the condition is useless: `iffy` is longer, so it is a name anyway | `"if" @kw_if` |
+| `/\n/ @nl` and `/\s+/` | `\s` takes line breaks too. In front of an indented line it is longer, and `@nl` is lost | `/[ \t\r]+/` |
+| `/-?\d+/ @number` | `3-1` is `3` and `-1`, without an operator | `/\d+/`, and a rule `"-" factor : negative` |
+| `/\/\*.*\*\//` for comments | goes on to the last `*/` of the line, and never over a line break | a scope, below |
+| `">>"` next to generics | `a<b<c>>` ends with a shift | only `">"`, and `">" ">" : shr` in front of `">" : gt`. Compare their spans to refuse `> >` |
+| `/\w+/ @name` | `\w` is ASCII: `é` is a token error | `/[\w\{80}-\{10ffff}]+/` |
+
+A comment is a scope without a rule. This also reports the ones that never end:
+
+```
+comment = "/*" .begin {
+  /[^*]+|\*/
+  "*/" .end
+}
+```
+
+### Errors that spread
+
+- **A forgotten quote takes the rest of the file,** if strings can contain line breaks. Let anything unknown end the string,
+  and let the rule ask for the quote. Then the error stays in this line:
+
+  ```
+  string = /"/ .begin {
+    /[^"\n]+/ @chars
+    /"/ @close .end
+    "" .end              # a line break: the rule misses its @close
+  }
+
+  string = @chars? @close
+  ```
+
+- **One syntax error empties its whole scope.** With `main` as the only scope, a mistake anywhere leaves no tree. Make scopes
+  of what stands in brackets: blocks, lists, strings.
+
+### LL(1) conflicts
+
+`nest` reports these. The fixes for common prefixes and left recursion are in `nest h syntax`, here are more:
+
+- **An assignment begins like an expression.** `path "=" expr` and `path` are fine as neighbours, but `@name "=" expr` and
+  `path` are not. Allow more than you want, and check the left side in C:
+
+  ```
+  stmt = expr assign? ";"
+  assign = "=" expr
+  ```
+
+- **A comma at the end of a list:** `@number*<","> ","?` can go two ways. Let the lexer drop the last one, by a line before
+  the one of the normal comma:
+
+  ```
+  /,/ &/\s*]/           # no action
+  ```
+
+- **`else` without braces.** `"if" cond stmt else_part?` can go two ways, and no rule can fix that. Demand a block:
+  `"if" cond block else_part?`.
+
+### Slow parsers
+
+The lexer is fast as long as it reads each character about once. The numbers are from small tests on an Apple M5 Max.
+
+- **Regexps that read far, and then fail.** `/'[^#]*#/` with the fallback `/'/` reads to the end of the file at each `'` that has
+  no `#`. The time grows with the square of the text: from 12 KB to 48 KB, it took 12 times as long. Make it a scope, which
+  never goes back.
+- **Conditions that read far.** `ID &/[^\n]*=/` reads the rest of the line for each name, `ID &/\s*=/` only what comes next.
+  On a line of 20 KB, that is 0.5 against 27 MB/s.
+- **Trials that fail late.** With a line that takes nearly everything, each trial goes on to the end of the file: 0.2 instead of
+  31 MB/s. See [trial runs](#trial-runs) on how to write one.
+- **Trials that start themselves.** 22 brackets in each other took 0.1 s, and each one more can double it. `nest` warns about
+  it. Do take this warning seriously if others can send you texts.
+- **One token per character.** `/[^"]/ @chars` made the tree 12 times larger than `/[^"]+/ @chars`, and took 3 times as long.
+- **A rule for each precedence level.** Each number then stands in one node per level, even if there is no operator:
+
+  | `5a5a5...` | MB/s | bytes of tree per number |
+  |---|---|---|
+  | 12 levels | 6 | 148 |
+  | 3 levels | 21 | 40 |
+  | flat | 37 | 9 |
+
+  Few levels are fine. For many, parse a flat list, and sort out the precedence while you walk it:
+
+  ```
+  expr = unary+<op>
+  op = [
+    "+" : add
+    "*" : mul
+  ]
+  ```
+
+- **Recursion for lists.** `sum = @number rest?` with `rest = "+" sum` nests each element into the one before. The tree is 9
+  times larger than for `sum = @number+<"+">`, and a function that walks it may overflow the C stack.
+- **Regexps that must remember much.** `/[ab]*a[ab][ab][ab]/` needs twice the states for each `[ab]` more. With 12 of them the
+  header has 1.5 MB. If `nest c` or your C compiler gets slow, look for a regexp with a `*` in front of something that it can
+  match too.
+
+### Slow edits
+
+`conf_edit` keeps scopes that the edit doesn't touch. So your scopes decide how much there is to parse again. On 470 KB, with
+one digit inserted into a list:
+
+| Grammar | µs |
+|---|---|
+| no scopes but `main` | 4710 |
+| a scope per list, 10000 of them in `main` | 685 |
+| the same, with `"]" .end @close` | 5178 |
+| the same, in groups of 100 with a scope of their own | 11 |
+
+- **Make scopes of what nests,** also where the lexer doesn't need them. Each open scope is gone through again, so avoid one
+  with thousands of direct children.
+- **Nothing behind `.end`.** A scope whose last line does something behind `.end` is never kept. Write `"]" @close .end`, and
+  use `@close` in the rule of the scope.
+- **Conditions count as read.** If a scope looks far behind its end, or tries far, each edit there parses it again.
+- **The same state is the same number.** A scope is only kept if `save` returns what it did before. If the state counts all
+  names, one more name changes it for every scope behind, and none of them is kept. See
+  [counting in hooks](#counting-in-hooks).
+
+## Tricks
+
+### Trial runs
 
 Sometimes the meaning of a bracket only shows much later. In Kotlin, both of these begin with `{`:
 
@@ -70,7 +199,7 @@ in front if they succeed. Kotlin's compiler tries the parameter list and rolls b
 tokens: Postgres holds one, javac as many as it takes. nest doesn't, because the scope decides how text becomes tokens, so
 those buffered before the scope is known could be the wrong ones.
 
-## Counting in hooks
+### Counting in hooks
 
 In Kotlin, the number of `$` in front of a string says how many a template needs:
 
@@ -157,7 +286,7 @@ static void load(void* data, int32_t current) { ((State*)data)->current = curren
 - **Too many `$` are part of the match:** in `$$"$$$b"`, the first `$` is text, but `@ref` has all three.
 - `nest p` can't count. It needs an example for each text: `%example "$$b" .is_template = true`.
 
-## A `{` that isn't yours
+### A `{` that isn't yours
 
 ```
 class A(b: B) : B by b as C { ... }     # the class body, not a lambda for C

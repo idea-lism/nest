@@ -126,7 +126,7 @@ jobs:
           tar -xzf nest-*.tar.gz
           cd nest-*/
           ./nest h syntax | grep '^## The complete grammar'
-          ./nest h tricks | grep '^# Lexer tricks'
+          ./nest h skill | grep '^## Caveats'
           ./nest h usage | tr -d '\r' > usage.md
           awk '/^```nest$/ {n = 1; next} /^```/ {n = 0} n' usage.md > conf.nest
           awk '/^```c$/ {n = 1; next} /^```/ {n = 0} n' usage.md > main.c

@@ -403,7 +403,7 @@ static void test_docs(void) {
   _expect_ok("(cat doc/nest_syntax.md; printf '\\n## The complete grammar of .nest files\\n\\n```nest\\n'; "
              "cat specs/bootstrap.nest; echo '```') > " DIR "/doc.md");
   _expect_ok(DIR "/../nest h syntax | cmp - " DIR "/doc.md");
-  _expect_ok(DIR "/../nest h tricks | cmp - doc/lex_tricks.md");
+  _expect_ok(DIR "/../nest h skill | cmp - doc/skill.md");
   _expect_ok(DIR "/../nest h usage | cmp - doc/usage.md");
   _expect_error(DIR "/../nest h", "usage:");
   // the grammar of the syntax works

@@ -18,8 +18,8 @@
 
 #include "../build/nest_reference.inc"
 #include "../build/nest_runtime.inc"
+#include "../build/nest_skill.inc"
 #include "../build/nest_syntax.inc"
-#include "../build/nest_tricks.inc"
 #include "../build/nest_usage.inc"
 
 #define MAX_PREFIX_SIZE 64
@@ -31,7 +31,7 @@
         "  nest p <grammar.nest>              parse stdin, print its tree\n"
         "  nest l <token_defs.txt> [-m i]     split stdin into tokens, by one regexp per line\n"
         "  nest h syntax                      explain the syntax of grammars\n"
-        "  nest h tricks                      solve hard cases in the lexer\n"
+        "  nest h skill                       avoid wrong and slow grammars, and solve hard cases\n"
         "  nest h usage                       use the generated code\n"
         "  nest r                             print the grammar of grammars\n",
         stderr);
@@ -43,8 +43,8 @@ static bool _help(const char* topic) {
     return printf("%s\n## The complete grammar of .nest files\n\n```nest\n%s```\n", (const char*)NEST_SYNTAX,
                   (const char*)NEST_REFERENCE) >= 0;
   }
-  if (strcmp(topic, "tricks") == 0) {
-    return fputs((const char*)NEST_TRICKS, stdout) >= 0;
+  if (strcmp(topic, "skill") == 0) {
+    return fputs((const char*)NEST_SKILL, stdout) >= 0;
   }
   if (strcmp(topic, "usage") == 0) {
     return fputs((const char*)NEST_USAGE, stdout) >= 0;

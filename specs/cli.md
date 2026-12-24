@@ -11,7 +11,7 @@
 | `nest p <grammar.nest>` | source on stdin | AST (text) on stdout, or errors on stderr |
 | `nest c <grammar.nest> -p <prefix>` | — | `<prefix>.h` in the current directory |
 | `nest h syntax` | — | prints `doc/nest_syntax.md`, then `specs/bootstrap.nest` as its last section |
-| `nest h tricks` | — | prints `doc/lex_tricks.md` |
+| `nest h skill` | — | prints `doc/skill.md`: caveats and tricks |
 | `nest h usage` | — | prints `doc/usage.md`: how to use the generated code |
 | `nest r` | — | prints `specs/bootstrap.nest` |
 
