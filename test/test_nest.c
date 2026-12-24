@@ -400,7 +400,8 @@ static void test_lex(void) {
 
 static void test_docs(void) {
   _expect_ok(DIR "/../nest r | cmp - specs/bootstrap.nest");
-  _expect_ok(DIR "/../nest h | cmp - doc/nest_syntax.md");
+  _expect_ok("(cat doc/nest_syntax.md; echo; cat doc/lex_tricks.md) > " DIR "/doc.md");
+  _expect_ok(DIR "/../nest h | cmp - " DIR "/doc.md");
   // the grammar in it works
   _expect_ok("awk '/^```nest$/ {n = 1; next} /^```/ {n = 0} n' doc/nest_syntax.md > " DIR "/doc.nest");
   _expect_output("printf 'let x = (1 + 2) * y;\\nprint \"hi\\134n\";\\n' | " DIR "/../nest p " DIR

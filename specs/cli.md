@@ -10,7 +10,7 @@
 | `nest v <grammar.nest>` | — | nothing if the grammar is valid, else the first error on stderr |
 | `nest p <grammar.nest>` | source on stdin | AST (text) on stdout, or errors on stderr |
 | `nest c <grammar.nest> -p <prefix>` | — | `<prefix>.h` in the current directory |
-| `nest h` | — | prints `doc/nest_syntax.md` |
+| `nest h` | — | prints `doc/nest_syntax.md` and `doc/lex_tricks.md` |
 | `nest r` | — | prints `specs/bootstrap.nest` |
 
 `nest l` and `nest p` are test drivers: they compile in memory with MIR's JIT, writing no files. The AST and error formats are those of [example test](example_test.md).

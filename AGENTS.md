@@ -118,7 +118,7 @@ nest/
 │
 ├── doc/
 │   ├── nest_syntax.md        # user syntax doc, printed by `nest h`
-│   └── lex_tricks.md         # lexer tips
+│   └── lex_tricks.md         # lexer tips, printed by `nest h` too
 │
 ├── scripts/
 │   ├── test                  # build, run every test_* binary and the examples

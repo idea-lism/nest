@@ -19,6 +19,7 @@
 #include "../build/nest_reference.inc"
 #include "../build/nest_runtime.inc"
 #include "../build/nest_syntax.inc"
+#include "../build/nest_tricks.inc"
 
 #define MAX_PREFIX_SIZE 64
 
@@ -28,7 +29,7 @@
         "  nest c <grammar.nest> -p <prefix>  write <prefix>.h\n"
         "  nest p <grammar.nest>              parse stdin, print its tree\n"
         "  nest l <token_defs.txt> [-m i]     split stdin into tokens, by one regexp per line\n"
-        "  nest h                             explain the syntax of grammars\n"
+        "  nest h                             explain the syntax of grammars, and lexer tricks\n"
         "  nest r                             print the grammar of grammars\n",
         stderr);
   exit(2);
@@ -206,7 +207,7 @@ int main(int argc, char** argv) {
   _setmode(_fileno(stderr), _O_BINARY);
 #endif
   if (argc == 2 && strcmp(argv[1], "h") == 0) {
-    return fputs((const char*)NEST_SYNTAX, stdout) < 0;
+    return printf("%s\n%s", (const char*)NEST_SYNTAX, (const char*)NEST_TRICKS) < 0;
   }
   if (argc == 2 && strcmp(argv[1], "r") == 0) {
     return fputs((const char*)NEST_REFERENCE, stdout) < 0;
