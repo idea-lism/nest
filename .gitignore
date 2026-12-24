@@ -11,3 +11,4 @@ lex_wrap.o
 *.profraw
 src/nest_syntax.inc
 src/nest_bootstrap.inc
+proofs/.lake

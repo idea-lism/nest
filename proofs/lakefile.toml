@@ -1,0 +1,15 @@
+name = "proofs"
+defaultTargets = ["Unclosed", "conformance"]
+
+[leanOptions]
+warningAsError = true # `sorry` is only a warning
+
+[[lean_lib]]
+name = "Lexer"
+
+[[lean_lib]]
+name = "Unclosed"
+
+[[lean_exe]]
+name = "conformance"
+root = "Conformance"

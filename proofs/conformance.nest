@@ -1,0 +1,38 @@
+# The grammar of Conformance.lean: scripts/prove compares the errors.
+[[vpa]]
+main = {
+  lam
+  blk
+  w
+  /a/ @a
+  /ab/ @b
+  EOF .end
+}
+lam = /\(/ &head .begin {
+  blk
+  /a/ @a
+  /\)/ .end
+  EOF .fail
+}
+blk = /\(/ .begin {
+  lam
+  blk
+  w
+  /a/ @a
+  /\)/ .end
+  /c/ .end .fail
+  EOF .fail
+}
+w = /b/ .begin {
+  /a/ @a
+  /ab/ .end
+  /c?/ &/a*c/ .end
+  EOF .fail
+}
+head = {
+  blk
+  /a/
+  /c/ .end
+}
+[[ll]]
+main = sorry

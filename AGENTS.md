@@ -125,9 +125,16 @@ nest/
 │   ├── test                  # build, run every test_* binary and the examples
 │   ├── coverage              # HTML report of what the tests run
 │   ├── test_examples         # generated parsers on test/examples/
+│   ├── prove                 # checks proofs/, then their model against `nest p`. Needs Lean
 │   ├── bench                 # build + run every bench_* binary
 │   ├── amalgamate.rb         # pastes the runtime into one file, for the generated header
 │   └── gen_str_header.rb     # a file as a C array, for `nest` itself
+│
+├── proofs/                   # in Lean 4
+│   ├── Lexer.lean            # model of the lexer loop and of the checks it needs; it always ends
+│   ├── Unclosed.lean         # the error for an unclosed scope closes that scope
+│   ├── Conformance.lean      # conformance.nest in the model
+│   └── conformance.nest      # scripts/prove compares both on all short texts
 │
 ├── benchmark/                # speed, memory and edits against PackCC and tree-sitter, parse.c against its generated twin: ruby benchmark/run.rb
 ├── examples/                 # simple_nest: an interpreter on a generated parser

@@ -16,3 +16,5 @@ CI:
 
 - .github/workflows/ci.yml runs `scripts/test` on macOS, Linux and Windows
 - a tag makes a release: `nest`, `README.md` and `LICENSE`
+  - `vX.Y.Z-rc.N`, a candidate: `scripts/prove` runs first, on Linux. Nothing is built if it fails
+  - `vX.Y.Z`: only on the commit of a published candidate

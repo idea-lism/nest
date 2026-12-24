@@ -1,0 +1,37 @@
+#!/usr/bin/env ruby
+# Checks the proofs, then their model of the lexer against `nest p`.
+# Usage: scripts/prove [debug|release], needs Lean: https://github.com/leanprover/elan
+
+require 'etc'
+require 'open3'
+
+MODE = ARGV[0] || "release"
+Dir.chdir File.expand_path("..", __dir__)
+NEST = "build/#{MODE}/nest"
+
+abort "#{NEST} not found, run: ruby config.rb #{MODE} && ninja" unless File.executable?(NEST)
+system "lake", "build", chdir: "proofs", exception: true
+
+# All texts of up to 5 characters, those of proofs/conformance.nest
+texts = (0..5).flat_map { |size| %w[( ) a b c].repeated_permutation(size).map(&:join) }
+
+# The errors of `nest p`, in the format of the model
+def nest_errors(text)
+  _, errors, status = Open3.capture3(NEST, "p", "proofs/conformance.nest", stdin_data: text)
+  abort "nest crashed on #{text.inspect}:\n#{errors}" unless [0, 1].include?(status.exitstatus)
+  errors.lines(chomp: true).grep_v(/: warning: /).join(" | ")
+end
+
+model, status = Open3.capture2("proofs/.lake/build/bin/conformance", stdin_data: texts.map { |text| "#{text}\n" }.join)
+abort "the model crashed" unless status.success?
+expected = model.lines(chomp: true)
+abort "the model gave #{expected.size} answers for #{texts.size} texts" unless expected.size == texts.size
+
+todo = Queue.new(texts.each_index.to_a).close
+actual = Array.new(texts.size)
+Etc.nprocessors.times.map { Thread.new { while (i = todo.pop) do actual[i] = nest_errors(texts[i]) end } }.each(&:join)
+
+texts.each_index do |i|
+  abort "on #{texts[i].inspect}\nmodel #{expected[i]}\nnest  #{actual[i]}" if expected[i] != actual[i]
+end
+puts "proofs ok, the model agrees with nest on #{texts.size} texts"
