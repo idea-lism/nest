@@ -12,6 +12,8 @@ env:
 jobs:
   macos:
     runs-on: macos-latest
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0" # or it is the version of the runner
     steps:
       - uses: actions/checkout@v4
       - uses: ruby/setup-ruby@v1
@@ -106,6 +108,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { os: macos-15, name: macos }
           - { os: macos-latest, name: macos }
           - { os: ubuntu-22.04, name: linux }
           - { os: ubuntu-24.04, name: linux }

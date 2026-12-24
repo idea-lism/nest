@@ -8,8 +8,8 @@ Download the package for your system from the [releases](https://github.com/idea
 
 | Package | Runs on |
 |---|---|
-| `nest-<version>-macos.tar.gz` | Apple silicon |
-| `nest-<version>-linux.tar.gz` | x86-64 with AVX2 |
+| `nest-<version>-macos.tar.gz` | Apple silicon, macOS 11 or later |
+| `nest-<version>-linux.tar.gz` | x86-64 with AVX2, glibc 2.34 or later (Ubuntu 22.04, Debian 12) |
 | `nest-<version>-windows.tar.gz` | x86-64 with AVX2 |
 
 It holds a single executable, with all documentation inside:
