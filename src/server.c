@@ -265,10 +265,10 @@ static void _add_warnings(char** out, Document* d, ParseState* ps) {
 
 // The error of parse.c or post_process, and what the generated parser finds in other lines.
 static void _add_errors(char** out, Server* s, Document* d, const char* error) {
-  int32_t line;
-  int32_t col;
-  sscanf(error, "%d:%d", &line, &col);
-  Position first = _source_position(d->text, line, col);
+  int64_t line;
+  int64_t col;
+  json_read_number(json_read_number(error, &line) + 1, &col); // line:col
+  Position first = _source_position(d->text, (int32_t)line, (int32_t)col);
   _add_diagnostic(out, first, first, SEVERITY_ERROR, strstr(error, ": ") + 2);
 
   TreeErrors errors = tree_errors(d->tree, d->tree_version);
@@ -452,7 +452,7 @@ static void _handle(Server* s, const char* text) {
 // Up to the empty line
 static size_t _read_content_size(void) {
   char line[256];
-  long long size = -1;
+  int64_t size = -1;
   for (;;) {
     if (!fgets(line, sizeof(line), stdin)) {
       _die("unexpected end of input");
@@ -469,9 +469,9 @@ static size_t _read_content_size(void) {
       i++;
     }
     if (!name[i]) {
-      char* end;
-      size = strtoll(line + i, &end, 10);
-      if (end == line + i || strcmp(end, "\r\n") != 0) {
+      const char* digits = line + i + strspn(line + i, " \t");
+      const char* end = json_read_number(digits, &size);
+      if (end == digits || strcmp(end, "\r\n") != 0) {
         _die("malformed header");
       }
     }

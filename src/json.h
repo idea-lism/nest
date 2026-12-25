@@ -17,7 +17,10 @@ Json json_next(Json element);
 const char* json_end(Json value);
 
 bool json_int(Json value, int32_t* result); // false if it is no integer, or too large
-char* json_string(Json value);              // a darray of UTF-8 without NUL at the end, NULL if it is no string
+// Decimal digits, `-` may stand in front. Returns what is behind them, `s` if there are none. Too large a number stays
+// outside of int32_t. Not strtol: C23 programs that call it, or sscanf, need glibc 2.38.
+const char* json_read_number(const char* s, int64_t* number);
+char* json_string(Json value); // a darray of UTF-8 without NUL at the end, NULL if it is no string
 
 // Append to a darray of char.
 __attribute__((format(printf, 2, 3))) void json_add(char** out, const char* fmt, ...);

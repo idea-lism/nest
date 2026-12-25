@@ -62,6 +62,33 @@ static void _expect_string(Json value, const char* expected, size_t size) {
   darray_del(s);
 }
 
+static void test_numbers(void) {
+  static const struct {
+    const char* text;
+    int32_t size; // of the number
+    int64_t number;
+  } cases[] = {
+      {"0", 1, 0},
+      {"-7,", 2, -7},
+      {"12:34", 2, 12},
+      {"2147483647", 10, INT32_MAX},
+      {"-2147483648", 11, INT32_MIN},
+      {"", 0, 0},
+      {"-", 0, 0},
+      {"x1", 0, 0},
+      {" 1", 0, 0},
+  };
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    int64_t number = 0;
+    assert(json_read_number(cases[i].text, &number) - cases[i].text == cases[i].size && number == cases[i].number);
+  }
+  static const char* too_large[] = {"2147483648", "99999999999999999999999999", "18446744073709551617"}; // 2^64 + 1
+  for (size_t i = 0; i < sizeof(too_large) / sizeof(too_large[0]); i++) {
+    int64_t number;
+    assert(!*json_read_number(too_large[i], &number) && number > INT32_MAX);
+  }
+}
+
 static void test_access(void) {
   const char* src = " { \"b\" : [ 1, -20 , \"x\" ] , \"\\u0061\" : { \"b\" : 2147483648 }, \"n\": 1.5, \"e\": [] } ";
   char* text = ustr_new(strlen(src), src);
@@ -118,6 +145,7 @@ int main(void) {
   printf("test_json:\n");
   RUN(test_syntax);
   RUN(test_depth);
+  RUN(test_numbers);
   RUN(test_access);
   RUN(test_strings);
   RUN(test_write);

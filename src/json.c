@@ -5,7 +5,6 @@
 #include <ctype.h>
 #include <stdarg.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #define MAX_DEPTH 256
@@ -154,19 +153,35 @@ Json json_get(Json object, const char* key) {
   return NULL;
 }
 
+const char* json_read_number(const char* s, int64_t* number) {
+  bool is_negative = *s == '-';
+  const char* digit = s + is_negative;
+  if (!isdigit((uint8_t)*digit)) {
+    return s;
+  }
+  int64_t value = 0;
+  for (; isdigit((uint8_t)*digit); digit++) {
+    value = value > INT32_MAX ? value : value * 10 + (*digit - '0');
+  }
+  *number = is_negative ? -value : value;
+  return digit;
+}
+
 bool json_int(Json value, int32_t* result) {
-  if (!value || (*value != '-' && !isdigit((uint8_t)*value))) {
+  int64_t number;
+  if (!value || json_read_number(value, &number) != json_end(value)) {
     return false;
   }
-  char* end;
-  long long number = strtoll(value, &end, 10);
   *result = (int32_t)number;
-  return end == json_end(value) && number == *result;
+  return number == *result;
 }
 
 static int32_t _hex4(const char* s) {
-  char digits[5] = {s[0], s[1], s[2], s[3]};
-  return (int32_t)strtol(digits, NULL, 16);
+  int32_t value = 0;
+  for (int32_t i = 0; i < 4; i++) {
+    value = value * 16 + (isdigit((uint8_t)s[i]) ? s[i] - '0' : tolower((uint8_t)s[i]) - 'a' + 10);
+  }
+  return value;
 }
 
 // Behind `\u`. Half a surrogate pair is no codepoint, it becomes U+FFFD.
