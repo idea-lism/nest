@@ -39,8 +39,10 @@ jobs:
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: "3.3"
-      - name: Install ninja and wasm-ld
-        run: brew install ninja lld
+      - name: Install ninja, wasm-ld and a clang that knows wasm
+        run: |
+          brew install ninja lld llvm
+          echo "CC=$(brew --prefix llvm)/bin/clang" >> "$GITHUB_ENV" # Apple's does since Xcode 27
       - name: Build and test
         run: scripts/test "$MODE"
       - name: Package release

@@ -118,7 +118,7 @@ rule cc_test
   description = CC $in
 
 rule cc_wasm
-  command = #{CC} --target=wasm64 -std=c23 -Wall -Wextra -Werror -O2 -mbulk-memory -nostdlibinc $cflags -MMD -MF $out.d -c $in -o $out
+  command = #{CC} --target=wasm64 -std=c23 -Wall -Wextra -Werror -O2 -mbulk-memory -nostdlibinc $cflags -MD -MF $out.d -c $in -o $out
   depfile = $out.d
   description = CC_WASM $in
 

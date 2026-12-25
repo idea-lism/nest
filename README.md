@@ -52,6 +52,8 @@ Next: `./nest h syntax` for grammars, `./nest h usage` for a complete C program.
 
 To build `nest` itself, you need clang, Ruby, [Ninja](https://ninja-build.org/) and `wasm-ld`, a part of LLVM's `lld`:
 `brew install lld`, or `apt install lld`. If it has another name, set `WASM_LD`.
+The clang must know wasm. Apple's does since Xcode 27. With an older one, run `brew install llvm` and set
+`CC=$(brew --prefix llvm)/bin/clang`.
 
 ```
 ruby config.rb debug    # or: ruby config.rb release
