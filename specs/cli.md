@@ -9,17 +9,22 @@
 | `nest l <token_defs.txt> [-m i]` | source on stdin | token list (text) on stdout |
 | `nest v <grammar.nest>` | — | nothing if the grammar is valid, else the first error on stderr |
 | `nest p <grammar.nest>` | source on stdin | AST (text) on stdout, or errors on stderr |
-| `nest c <grammar.nest> -p <prefix>` | — | `<prefix>.h` in the current directory |
+| `nest c <grammar.nest> -p <prefix> [-o <file>]` | — | a C header: `<file>`, or `<prefix>.h` in the current directory |
+| `nest w <grammar.nest> -o <file>` | — | a wasm module ([wasm](wasm.md)) |
+| `nest s` | LSP messages on stdin | LSP messages on stdout ([server](server.md)) |
 | `nest h syntax` | — | prints `doc/nest_syntax.md`, then `specs/bootstrap.nest` as its last section |
 | `nest h skill` | — | prints `doc/skill.md`: caveats and tricks |
 | `nest h usage` | — | prints `doc/usage.md`: how to use the generated code |
 
+- `-o <file>`, or `--output=<file>`: `-` is stdout. Nothing is written if the grammar has an error.
+- `v`, `c` and `w` read the grammar from stdin if `<grammar.nest>` is `-`. Messages then call it `stdin`.
+
 `nest l` and `nest p` are test drivers: they compile in memory with MIR's JIT, writing no files. The AST and error formats are those of [example test](example_test.md).
 
-`v`, `p` and `c` print `<file>:<line>:<col>: warning: <message>` on stderr if a trial run may take exponential time
+`v`, `p`, `c` and `w` print `<file>:<line>:<col>: warning: <message>` on stderr if a trial run may take exponential time
 ([post process](post_process.md)). The exit code stays 0.
 
-`nest p` can't run the user's C hooks: `%example` lines give their results ([parse](parse.md)). A hook whose result matters
+`nest p` and `nest w` can't run the user's C hooks: `%example` lines give their results ([parse](parse.md)). A hook whose result matters
 (it has an `%effect`, or is used behind `&` or `!`) but has no example is an error.
 
 ## lex

@@ -9,8 +9,9 @@ Parser generator combining visibly pushdown automata (VPA) and an LL(1) parser.
   - whenever a token is created, it is fed to the LL(1) parser for that scope
   - scope isolation lets the parser recover and produce more than one error
 
-`src/parse.c` reads `.nest` source by hand. nest doesn't use the parser generated from `bootstrap.nest`, since its own
-build would need it first. Tests and benchmarks compare the two.
+`src/parse.c` reads `.nest` source by hand. The commands that generate code don't use the parser generated from
+`bootstrap.nest`, since nest's own build would need it first. `nest s` compiles it at the start, to find all errors and
+to parse edits ([server](server.md)). Tests and benchmarks compare the two.
 
 1. a manual pushdown automaton lexes the source into a scoped token stream
 2. a recursive descent parser parses each scope's token stream
@@ -66,7 +67,7 @@ The lexer stays simple: it only solves the state and macro problem.
 
 Hooks receive the match as a `Span`. With `%effect`, a hook returns a bitset of its declared effects, at most 32 (details in [vpa](vpa.md)).
 
-`%example` gives the result of a user hook for one matched text. Only `nest p` uses it, as a stub for the C function:
+`%example` gives the result of a user hook for one matched text. Only `nest p` and `nest w` use it, as a stub for the C function:
 
 ```nest
 %example "int" .is_type = true

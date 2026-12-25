@@ -114,6 +114,9 @@ nest/
 │   ├── bootstrap.nest        # grammar reference, LL(1) syntax
 │   ├── building.md           # build conventions
 │   ├── cli.md                # `nest` CLI
+│   ├── server.md             # `nest s`: language server for .nest files
+│   ├── wasm.md               # `nest w`: wasm module, its runtime and loader
+│   ├── vscode.md             # VS Code extension: installing nest, workbench
 │   └── example_test.md       # end-to-end test contract
 │
 ├── doc/

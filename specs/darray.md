@@ -18,7 +18,7 @@ With fat pointer trick, we can put size / cap before the elems start, on heap it
 struct Heap {
   uint32_t byte_cap;
   uint32_t elem_size;
-  size_t elem_count;
+  uint64_t elem_count; // 16 bytes on 32-bit targets too, so elems are aligned
   Elem elems[]; // after alloc / realloc, we return the start address of elems
 }
 ```
