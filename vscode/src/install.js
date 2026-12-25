@@ -1,10 +1,9 @@
 // specs/vscode.md: the extension's own copy of nest, from its releases on GitHub
-const { createHash } = require("node:crypto");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { gunzipSync } = require("node:zlib");
 
-const REPOSITORY = "idea-lism/nest";
+const RELEASES = "https://github.com/idea-lism/nest/releases"; // not the API: without a login, it soon refuses
 
 // By process.platform and process.arch
 const PACKAGES = {
@@ -13,11 +12,12 @@ const PACKAGES = {
   "win32-x64": { name: "windows-x86_64", program: "nest.exe" },
 };
 
-async function download(url) {
+// Returns { bytes, url }, the url after redirects.
+async function request(url, method) {
   let response;
   let bytes;
   try {
-    response = await fetch(url);
+    response = await fetch(url, { method });
     bytes = Buffer.from(await response.arrayBuffer());
   } catch (error) {
     throw new Error(`can't download ${url}: ${error.cause?.message ?? error.message}`);
@@ -25,7 +25,7 @@ async function download(url) {
   if (!response.ok) {
     throw new Error(`can't download ${url}: status ${response.status}`);
   }
-  return bytes;
+  return { bytes, url: response.url };
 }
 
 // The newest release, as install() needs it
@@ -34,22 +34,22 @@ async function latestRelease(platform) {
   if (!name) {
     throw new Error(`there is no package of nest for ${platform}. Build it, and set nest.path`);
   }
-  const release = JSON.parse(await download(`https://api.github.com/repos/${REPOSITORY}/releases/latest`));
-  const tag = release.tag_name;
-  if (!/^v\d+\.\d+\.\d+$/.test(tag)) {
-    throw new Error(`unexpected name of a release: ${tag}`);
+  const { url } = await request(`${RELEASES}/latest`, "HEAD"); // it leads to the page of the release
+  const tag = url.slice(`${RELEASES}/tag/`.length);
+  if (!url.startsWith(`${RELEASES}/tag/`) || !/^v\d+\.\d+\.\d+$/.test(tag)) {
+    throw new Error(`there is no release of nest at ${url}`);
   }
   const folder = `nest-${tag}-${name}`;
-  const digest = release.assets.find((asset) => asset.name === `${folder}.tar.gz`)?.digest;
-  if (!/^sha256:[0-9a-f]{64}$/.test(digest)) {
-    throw new Error(`GitHub has no package ${folder} with a SHA-256`);
+  return { tag, url: `${RELEASES}/download/${tag}/${folder}.tar.gz`, entry: `${folder}/${program}` };
+}
+
+// Fails if a part is missing or wrong: gzip has a checksum.
+function unzip(bytes) {
+  try {
+    return gunzipSync(bytes);
+  } catch (error) {
+    throw new Error(`the package is damaged: ${error.message}`);
   }
-  return {
-    tag,
-    digest,
-    url: `https://github.com/${REPOSITORY}/releases/download/${tag}/${folder}.tar.gz`,
-    entry: `${folder}/${program}`,
-  };
 }
 
 // The content of a file in a tar archive
@@ -79,12 +79,8 @@ async function installed(dir) {
 
 // Returns the new { tag, file }. The old copy stays, and is in use until the last step.
 async function install(release, dir) {
-  const bytes = await download(release.url);
-  const digest = `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
-  if (digest !== release.digest) {
-    throw new Error(`wrong SHA-256 of ${release.url}: ${digest} instead of ${release.digest}`);
-  }
-  const program = untar(gunzipSync(bytes), release.entry);
+  const { bytes } = await request(release.url, "GET");
+  const program = untar(unzip(bytes), release.entry);
   await fs.mkdir(dir, { recursive: true });
   const folder = await fs.mkdtemp(path.join(dir, `${release.tag}-`));
   try {

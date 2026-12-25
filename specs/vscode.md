@@ -13,8 +13,7 @@ Not yet: outline, go to definition, completion, a view of the tree, the user's h
 ## Constraints
 
 - It runs the native `nest`: `nest s` for errors ([server](server.md)), `nest w` for the workbench ([wasm](wasm.md)).
-- It downloads and runs a program, so: only after asking, only from nest's releases on GitHub, and only if the SHA-256
-  is the one that GitHub gives for the package.
+- It downloads and runs a program, so: only after asking, only from nest's releases on GitHub, and only over HTTPS.
 - A workspace must not choose which program runs.
 - Trial runs can take exponential time ([vpa](vpa.md)), so a parser may not come back.
 
@@ -23,8 +22,8 @@ Not yet: outline, go to definition, completion, a view of the tree, the user's h
 - The setting `nest.path` wins, for the machine only, not per workspace. Then nothing is downloaded.
 - Otherwise the extension keeps its own copy of the newest release, and offers updates. A failed update leaves the old
   copy as it was.
+- It needs no GitHub login and no API, which allows few requests without one.
 - There are packages for macOS arm64, Linux x86_64 and Windows x86_64. Other platforms need `nest.path`.
-- If `nest` and the extension don't fit, it says which of them to update.
 
 ## Workbench
 
@@ -60,4 +59,4 @@ A grammar says nothing about colors, so names decide. The first row with a word 
 
 - A valid change of the grammar changes the colors, an invalid one keeps them. A parser that hangs is killed.
 - Colors in nested scopes, and of tokens over several lines.
-- Installing: wrong digest, unknown platform, no network, interrupted download.
+- Installing: damaged package, unknown platform, no network, interrupted download.

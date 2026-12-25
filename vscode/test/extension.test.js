@@ -63,12 +63,12 @@ test("download only after asking", { skip: !isPosix }, async () => {
   assert.equal((await once(events, "diagnostics"))[0].length, 1);
   assert.equal(urls.length, 3);
 
-  // a new release, whose program is too old: the message says what to do
-  serve(release("v1.0.1", Buffer.from("#!/bin/sh\necho usage >&2\nexit 2\n")));
+  // a new release, whose program does not work
+  serve(release("v1.0.1", Buffer.from("#!/bin/sh\necho broken >&2\nexit 2\n")));
   state.answers = { available: "Update" };
   events.emit("configuration", { affectsConfiguration: () => true });
   assert.match((await once(events, "message"))[0], /nest v1\.0\.1 is available\. You have v1\.0\.0/);
-  assert.match((await once(events, "message"))[0], /too old for this extension: update nest/);
+  assert.match((await once(events, "message"))[0], /nest s has stopped: broken/);
   assert.equal(fs.readdirSync(state.dir).length, 2); // the new copy and current.json
 
   // without network the copy still works

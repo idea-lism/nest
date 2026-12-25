@@ -1,10 +1,8 @@
 // A client of `nest s`, see specs/server.md
 const { spawn } = require("node:child_process");
 
-const USAGE_ERROR = 2; // exit code of a nest that does not know `nest s`
-
 // onDiagnostics(params): of textDocument/publishDiagnostics
-// onExit({ reason, isTooOld }): it ended, but not by stop()
+// onExit(reason): it ended, but not by stop()
 function startServer(file, { onDiagnostics, onExit }) {
   const child = spawn(file, ["s"]);
   const queue = []; // until it is initialized
@@ -30,17 +28,15 @@ function startServer(file, { onDiagnostics, onExit }) {
   }
 
   const exited = new Promise((resolve) => {
-    function end(reason, isTooOld) {
+    function end(reason) {
       if (!isStopped) {
         isStopped = true;
-        onExit({ reason, isTooOld });
+        onExit(reason);
       }
       resolve();
     }
-    child.on("error", (error) => end(error.message, false));
-    child.on("close", (code, signal) =>
-      end(errors.trim() || `it ended with ${signal ?? `exit code ${code}`}`, !isReady && code === USAGE_ERROR),
-    );
+    child.on("error", (error) => end(error.message));
+    child.on("close", (code, signal) => end(errors.trim() || `it ended with ${signal ?? `exit code ${code}`}`));
   });
   child.stdin.on("error", () => {}); // it ended: "close" tells why
   child.stderr.on("data", (data) => (errors += data));

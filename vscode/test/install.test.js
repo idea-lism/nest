@@ -3,13 +3,11 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { beforeEach, afterEach, test } = require("node:test");
 const { install, installed, latestRelease, uninstall } = require("../src/install.js");
-const { newDir, release, serve } = require("./releases.js");
+const { RELEASES, newDir, release, serve } = require("./releases.js");
 
 let dir;
 beforeEach(() => (dir = newDir()));
 afterEach(() => fs.rmSync(dir, { recursive: true }));
-
-const isTarball = (url) => url.endsWith(".tar.gz");
 
 async function installFirst() {
   serve(release("v1.0.0", Buffer.from("old")));
@@ -64,8 +62,12 @@ async function expectFailure(serveBroken, message) {
   assert.equal(fs.readFileSync(current.file, "utf8"), "old");
 }
 
-test("wrong digest", () =>
-  expectFailure((files, url) => serve({ ...files, [url]: Buffer.from("something else") }), /wrong SHA-256/));
+test("damaged package", async () => {
+  const flip = (bytes) => bytes.map((byte, i) => (i === bytes.length >> 1 ? byte ^ 1 : byte));
+  await expectFailure((files, url) => serve({ [url]: files[url].subarray(0, -9) }), /the package is damaged/);
+  await expectFailure((files, url) => serve({ [url]: flip(files[url]) }), /the package is damaged/);
+  await expectFailure((files, url) => serve({ [url]: Buffer.from("something else") }), /the package is damaged/);
+});
 
 test("no network", () =>
   expectFailure(() => {
@@ -85,11 +87,10 @@ test("interrupted download", () =>
 
 test("the package is gone", () => expectFailure(() => serve({}), /status 404/));
 
-test("releases that can't be trusted", async () => {
-  const latest = "https://api.github.com/repos/idea-lism/nest/releases/latest";
-  const urls = serve({ [latest]: JSON.stringify({ tag_name: "v1.0.0/../..", assets: [] }) });
-  await assert.rejects(latestRelease("linux-x64"), /unexpected name of a release/);
-  serve({ [latest]: JSON.stringify({ tag_name: "v1.0.0", assets: [{ name: "nest-v1.0.0-linux-x86_64.tar.gz" }] }) });
-  await assert.rejects(latestRelease("linux-x64"), /with a SHA-256/);
-  assert.ok(!urls.some(isTarball));
+test("no release", async () => {
+  for (const redirect of [RELEASES, `${RELEASES}/tag/v1.0.0/../..`, "https://example.com/v1.0.0"]) {
+    const urls = serve({ [`${RELEASES}/latest`]: { redirect } });
+    await assert.rejects(latestRelease("linux-x64"), /there is no release of nest at/);
+    assert.equal(urls.length, 1);
+  }
 });

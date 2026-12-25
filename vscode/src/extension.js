@@ -101,12 +101,10 @@ async function stop() {
 function start(file) {
   server = startServer(file, {
     onDiagnostics: showDiagnostics,
-    async onExit({ reason, isTooOld }) {
+    async onExit(reason) {
       server = undefined;
       diagnostics.clear();
-      if (isTooOld) {
-        vscode.window.showErrorMessage(`${file} is too old for this extension: update nest.`);
-      } else if (await vscode.window.showErrorMessage(`nest s has stopped: ${reason}`, "Restart")) {
+      if (await vscode.window.showErrorMessage(`nest s has stopped: ${reason}`, "Restart")) {
         setUp();
       }
     },

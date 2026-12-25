@@ -1,9 +1,9 @@
 // Test helper: releases of nest as GitHub shows them, by replacing fetch()
-const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { gzipSync } = require("node:zlib");
 
+const RELEASES = "https://github.com/idea-lism/nest/releases";
 const PLATFORMS = { "macos-arm64": "nest", "linux-x86_64": "nest", "windows-x86_64": "nest.exe" };
 
 function tarEntry(name, content) {
@@ -14,13 +14,12 @@ function tarEntry(name, content) {
   return Buffer.concat([header, content, Buffer.alloc((512 - (content.length % 512)) % 512)]);
 }
 
-// Returns { url: bytes }. `program`: a Buffer
+// Returns { url: bytes, or { redirect } }. `program`: a Buffer
 function release(tag, program) {
-  const files = {};
-  const assets = [];
+  const files = { [`${RELEASES}/latest`]: { redirect: `${RELEASES}/tag/${tag}` } };
   for (const [platform, name] of Object.entries(PLATFORMS)) {
     const folder = `nest-${tag}-${platform}`;
-    const bytes = gzipSync(
+    files[`${RELEASES}/download/${tag}/${folder}.tar.gz`] = gzipSync(
       Buffer.concat([
         tarEntry(`${folder}/`, Buffer.alloc(0)),
         tarEntry(`${folder}/README.md`, Buffer.from("nest")),
@@ -28,11 +27,7 @@ function release(tag, program) {
         Buffer.alloc(1024),
       ]),
     );
-    files[`https://github.com/idea-lism/nest/releases/download/${tag}/${folder}.tar.gz`] = bytes;
-    const digest = `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
-    assets.push({ name: `${folder}.tar.gz`, digest });
   }
-  files["https://api.github.com/repos/idea-lism/nest/releases/latest"] = JSON.stringify({ tag_name: tag, assets });
   return files;
 }
 
@@ -48,9 +43,11 @@ function serve(files) {
   const urls = [];
   globalThis.fetch = async (url) => {
     urls.push(url);
-    return url in files ? new Response(files[url]) : new Response("not found", { status: 404 });
+    const file = files[url];
+    const response = file ? new Response(file.redirect ? "" : file) : new Response("not found", { status: 404 });
+    return Object.defineProperty(response, "url", { value: file?.redirect ?? url });
   };
   return urls;
 }
 
-module.exports = { newDir, release, serve };
+module.exports = { RELEASES, newDir, release, serve };
