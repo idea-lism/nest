@@ -396,10 +396,9 @@ static void test_lex(void) {
   _expect_tokens("a", "", "\\377", "stdin: invalid UTF-8 at byte 0\n");
 }
 
-// --- nest h, nest r: the documents ---
+// --- nest h: the documents ---
 
 static void test_docs(void) {
-  _expect_ok(DIR "/../nest r | cmp - specs/bootstrap.nest");
   _expect_ok("(cat doc/nest_syntax.md; printf '\\n## The complete grammar of .nest files\\n\\n```nest\\n'; "
              "cat specs/bootstrap.nest; echo '```') > " DIR "/doc.md");
   _expect_ok(DIR "/../nest h syntax | cmp - " DIR "/doc.md");

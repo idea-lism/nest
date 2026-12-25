@@ -32,8 +32,7 @@
         "  nest l <token_defs.txt> [-m i]     split stdin into tokens, by one regexp per line\n"
         "  nest h syntax                      explain the syntax of grammars\n"
         "  nest h skill                       avoid wrong and slow grammars, and solve hard cases\n"
-        "  nest h usage                       use the generated code\n"
-        "  nest r                             print the grammar of grammars\n",
+        "  nest h usage                       use the generated code\n",
         stderr);
   exit(2);
 }
@@ -225,9 +224,6 @@ int main(int argc, char** argv) {
 #endif
   if (argc == 3 && strcmp(argv[1], "h") == 0) {
     return !_help(argv[2]);
-  }
-  if (argc == 2 && strcmp(argv[1], "r") == 0) {
-    return fputs((const char*)NEST_REFERENCE, stdout) < 0;
   }
   if (argc < 3) {
     _usage();

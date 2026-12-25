@@ -77,7 +77,7 @@ nest c lang.nest -p lang         # write lang.h, see nest h usage
 
 `#` starts a comment. A comma is the same as a line break: `sign = [@plus, @minus]`. Lines end with `\n` or `\r\n`.
 
-`nest r` prints the complete grammar of `.nest` files, in its own syntax.
+The [last section](#the-complete-grammar-of-nest-files) of `nest h syntax` is the complete grammar of `.nest` files, in its own syntax.
 
 ## [[vpa]]: the lexer
 

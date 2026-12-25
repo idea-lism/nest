@@ -13,7 +13,6 @@
 | `nest h syntax` | — | prints `doc/nest_syntax.md`, then `specs/bootstrap.nest` as its last section |
 | `nest h skill` | — | prints `doc/skill.md`: caveats and tricks |
 | `nest h usage` | — | prints `doc/usage.md`: how to use the generated code |
-| `nest r` | — | prints `specs/bootstrap.nest` |
 
 `nest l` and `nest p` are test drivers: they compile in memory with MIR's JIT, writing no files. The AST and error formats are those of [example test](example_test.md).
 

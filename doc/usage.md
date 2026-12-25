@@ -6,6 +6,9 @@ prefix: `conf_` for functions, `Conf` for types, `CONF_` for constants.
 Include it wherever you need it. Exactly one `.c` file defines `CONF_IMPLEMENTATION` first, and gets the code. With two
 parsers in a program, use a `.c` file for each: their implementations can't share one.
 
+Writing or changing a grammar? Read `nest h skill` first: mistakes that `nest` can't report, what makes parsers slow, and
+tricks for hard cases, like brackets of any depth or counting in hooks.
+
 ## A complete program
 
 `conf.nest`, settings like `size = 5;`:

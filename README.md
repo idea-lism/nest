@@ -130,7 +130,6 @@ The generated `<prefix>.h`:
 nest h syntax    # the syntax of grammars, and their complete grammar
 nest h skill     # caveats: wrong and slow grammars. Tricks for hard cases
 nest h usage     # how to use the generated code
-nest r           # only the grammar of grammars
 ```
 
 ## Examples
