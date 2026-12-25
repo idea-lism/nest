@@ -12,6 +12,7 @@ MODE = (ARGV[0] || "debug").freeze
 $libs = []
 $exes = []
 $amalgamates = []
+$wasms = []
 $mode_cflags = {}
 $system_includes = []
 $extra_ninja = ""
@@ -44,6 +45,11 @@ def amalgamate name, src:, include_dirs: [], static: false
   $amalgamates << { src: src, output: name, include_dirs: include_dirs, static: static }
 end
 
+# A module for wasm64, without libc: its headers can be in include_dirs. The same in all modes.
+def wasm name, srcs:, include_dirs: [], ldflags: "", exports:
+  $wasms << { output: name, srcs: srcs, include_dirs: include_dirs, ldflags: ldflags, exports: exports }
+end
+
 def debug cflags:
   $mode_cflags["debug"] = cflags
 end
@@ -74,6 +80,7 @@ end
 # --- Detect toolchain ---
 CC = ENV["CC"] || (RUBY_PLATFORM =~ /darwin/ ? "xcrun clang" : "clang")
 AR = ENV["AR"] || "ar"
+WASM_LD = ENV["WASM_LD"] || "wasm-ld"
 CLANG_FORMAT = RUBY_PLATFORM =~ /darwin/ ? "xcrun clang-format" : "clang-format"
 ALL_SRCS = (Dir.glob '{src,test}/**/*.{c,h}').join ' '
 
@@ -109,6 +116,15 @@ rule cc_test
   command = #{CC} #{CFLAGS} -DBUILD_DIR=\\\"#{BUILDDIR}\\\" -MMD -MF $out.d -c $in -o $out
   depfile = $out.d
   description = CC $in
+
+rule cc_wasm
+  command = #{CC} --target=wasm64 -std=c23 -Wall -Wextra -Werror -O2 -mbulk-memory -nostdlibinc $cflags -MMD -MF $out.d -c $in -o $out
+  depfile = $out.d
+  description = CC_WASM $in
+
+rule link_wasm
+  command = #{WASM_LD} -mwasm64 --no-entry --strip-all $ldflags $in -o $out
+  description = LINK_WASM $out
 
 rule ar
   command = #{AR} rcs $out $in
@@ -196,6 +212,19 @@ build format: format #{ALL_SRCS}
     dep_files = (Dir.glob(am[:include_dirs].map { |d| "#{d}/*.h" }).sort + %w[scripts/amalgamate.rb]).join(' ')
     f.puts "build #{am[:output]}: amalgamate #{src_files} | #{dep_files}"
     f.puts "  flags = #{flags}"
+    f.puts ""
+  end
+
+  # Wasm modules
+  $wasms.each do |wasm|
+    objs = wasm[:srcs].map do |src|
+      obj = "build/wasm/#{src.sub(/\.c$/, '.o')}"
+      f.puts "build #{obj}: cc_wasm #{src}"
+      f.puts "  cflags = #{wasm[:include_dirs].map { |d| "-isystem #{d}" }.join(' ')}"
+      obj
+    end
+    f.puts "build #{wasm[:output]}: link_wasm #{objs.join(' ')}"
+    f.puts "  ldflags = #{[wasm[:ldflags], *wasm[:exports].map { |name| "--export=#{name}" }].join(' ')}"
     f.puts ""
   end
 

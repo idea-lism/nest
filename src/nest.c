@@ -3,7 +3,9 @@
 #include "header_gen.h"
 #include "post_process.h"
 #include "run.h"
+#include "server.h"
 #include "ustr.h"
+#include "wasm_gen.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -26,13 +28,16 @@
 
 [[noreturn]] static void _usage(void) {
   fputs("usage:\n"
-        "  nest v <grammar.nest>              check a grammar\n"
-        "  nest c <grammar.nest> -p <prefix>  write <prefix>.h\n"
-        "  nest p <grammar.nest>              parse stdin, print its tree\n"
-        "  nest l <token_defs.txt> [-m i]     split stdin into tokens, by one regexp per line\n"
-        "  nest h syntax                      explain the syntax of grammars\n"
-        "  nest h skill                       avoid wrong and slow grammars, and solve hard cases\n"
-        "  nest h usage                       use the generated code\n",
+        "  nest v <grammar.nest>                          check a grammar\n"
+        "  nest c <grammar.nest> -p <prefix> [-o <file>]  write <prefix>.h, or <file>\n"
+        "  nest w <grammar.nest> -o <file>.mjs            write a JS module, and its types to <file>.d.mts\n"
+        "  nest p <grammar.nest>                          parse stdin, print its tree\n"
+        "  nest l <token_defs.txt> [-m i]                 split stdin into tokens, by one regexp per line\n"
+        "  nest s                                         language server for .nest files, on stdin and stdout\n"
+        "  nest h syntax                                  explain the syntax of grammars\n"
+        "  nest h skill                                   avoid wrong and slow grammars, and solve hard cases\n"
+        "  nest h usage                                   use the generated code\n"
+        "v, c and w read the grammar from stdin if it is -, and -o - writes to stdout\n",
         stderr);
   exit(2);
 }
@@ -96,16 +101,16 @@ static void _print_warnings(ParseState* ps, const char* path) {
   for (size_t i = 0; i < darray_size(ps->vpa.scopes); i++) {
     VpaScope* scope = &ps->vpa.scopes[i];
     if (pp_is_recursive_trial(ps, scope)) {
-      fprintf(
-          stderr,
-          "%s:%d:%d: warning: the trial of scope %s can start itself again, nested ones may take exponential time\n",
-          path, scope->source_line, scope->source_col, scope->name);
+      fprintf(stderr, "%s:%d:%d: warning: " PP_RECURSIVE_TRIAL "\n", path, scope->source_line, scope->source_col,
+              scope->name);
     }
   }
 }
 
+// NULL is stdin.
 static bool _load(ParseState* ps, const char* path) {
-  char* src = _read_path(path);
+  char* src = path ? _read_path(path) : _read_ustr(stdin, "stdin");
+  path = path ? path : "stdin";
   if (!src) {
     return false;
   }
@@ -139,28 +144,89 @@ static bool _check_prefix(const char* prefix) {
   return true;
 }
 
-static bool _write_header(ParseState* ps, const char* prefix) {
-  char path[MAX_PREFIX_SIZE + 3];
-  snprintf(path, sizeof(path), "%s.h", prefix);
-  FILE* out = fopen(path, "wb");
+// "-" is stdout.
+static FILE* _open_output(const char* path) {
+  FILE* out = strcmp(path, "-") == 0 ? stdout : fopen(path, "wb");
   if (!out) {
-    return _report(path);
+    _report(path);
   }
-  header_gen(ps, prefix, (const char*)NEST_RUNTIME, out);
+  return out;
+}
+
+static bool _close_output(FILE* out, const char* path) {
   bool has_failed = ferror(out);
   has_failed |= fclose(out) != 0;
   return has_failed ? _report(path) : true;
 }
 
-// --- Input for `nest p` and `nest l` ---
+// `path`: NULL is <prefix>.h
+static bool _write_header(ParseState* ps, const char* prefix, const char* path) {
+  char default_path[MAX_PREFIX_SIZE + 3];
+  if (!path) {
+    snprintf(default_path, sizeof(default_path), "%s.h", prefix);
+    path = default_path;
+  }
+  FILE* out = _open_output(path);
+  if (!out) {
+    return false;
+  }
+  header_gen(ps, prefix, (const char*)NEST_RUNTIME, out);
+  return _close_output(out, path);
+}
 
-static bool _parse_stdin(ParseState* ps, const char* path) {
+// Where the "js" or "mjs" at the end of the path of a JS module is, NULL if there is none
+static const char* _js_ending(const char* path) {
+  const char* dot = strrchr(path, '.');
+  return dot && (strcmp(dot, ".mjs") == 0 || strcmp(dot, ".js") == 0) ? dot + 1 : NULL;
+}
+
+static bool _check_js_path(const char* path) {
+  bool ok = strcmp(path, "-") == 0 || _js_ending(path);
+  if (!ok) {
+    fprintf(stderr, "%s: the output is a JS module, name it .mjs or .js\n", path);
+  }
+  return ok;
+}
+
+// calc.d.mts for calc.mjs
+static bool _write_types(ParseState* ps, const char* js_path) {
+  const char* ending = _js_ending(js_path);
+  char* path = darray_new(sizeof(char), strlen(js_path) + sizeof("d."));
+  snprintf(path, darray_size(path), "%.*sd.%.*sts", (int)(ending - js_path), js_path, ending[0] == 'm', "m");
+  FILE* out = _open_output(path);
+  bool ok = out;
+  if (out) {
+    wasm_gen_types(ps, out);
+    ok = _close_output(out, path);
+  }
+  darray_del(path);
+  return ok;
+}
+
+static bool _write_js(ParseState* ps, const char* path) {
+  FILE* out = _open_output(path);
+  if (!out) {
+    return false;
+  }
+  if (!wasm_gen(ps, out)) {
+    return _report("temporary file");
+  }
+  return _close_output(out, path) && (strcmp(path, "-") == 0 || _write_types(ps, path));
+}
+
+// `nest p` can't run C hooks.
+static bool _check_hooks(ParseState* ps, const char* path) {
   int32_t hook_id = pp_hook_without_example(ps);
   if (hook_id) {
     fprintf(stderr, "%s: hook .%s needs C code: add an %%example for it, or use nest c\n", path,
             symtab_get(&ps->vpa.hooks, hook_id));
-    return false;
   }
+  return !hook_id;
+}
+
+// --- Input for `nest p` and `nest l` ---
+
+static bool _parse_stdin(ParseState* ps) {
   char* text = _read_ustr(stdin, "stdin");
   bool ok = text && run_parser(ps, text);
   ustr_del(text);
@@ -225,28 +291,42 @@ int main(int argc, char** argv) {
   if (argc == 3 && strcmp(argv[1], "h") == 0) {
     return !_help(argv[2]);
   }
+  if (argc == 2 && strcmp(argv[1], "s") == 0) {
+    return !server_run((const char*)NEST_REFERENCE);
+  }
   if (argc < 3) {
     _usage();
   }
+  const char* command = argv[1];
+  bool is_c = strcmp(command, "c") == 0;
+  bool is_w = strcmp(command, "w") == 0;
   const char* path = NULL;
   const char* prefix = NULL;
   const char* mode = NULL;
+  const char* output = NULL;
   for (int32_t i = 2; i < argc; i++) {
     const char* value;
     if ((value = _option(argc, argv, &i, "-p", "--prefix="))) {
       prefix = value;
     } else if ((value = _option(argc, argv, &i, "-m", "--mode="))) {
       mode = value;
-    } else if (argv[i][0] == '-' || path) {
+    } else if ((value = _option(argc, argv, &i, "-o", "--output="))) {
+      output = value;
+    } else if ((argv[i][0] == '-' && argv[i][1]) || path) {
       _usage();
     } else {
       path = argv[i];
     }
   }
-  const char* command = argv[1];
-  if (!path || (prefix != NULL) != (strcmp(command, "c") == 0) || (mode && strcmp(command, "l") != 0) ||
-      (mode && strcmp(mode, "i") != 0)) {
+  if (!path || (prefix != NULL) != is_c || (output && !is_c && !is_w) || (is_w && !output) ||
+      (mode && strcmp(command, "l") != 0) || (mode && strcmp(mode, "i") != 0)) {
     _usage();
+  }
+  if (strcmp(path, "-") == 0) {
+    if (!is_c && !is_w && strcmp(command, "v") != 0) {
+      _usage(); // stdin is the text
+    }
+    path = NULL;
   }
   if (strcmp(command, "l") == 0) {
     return !_split_stdin(path, mode);
@@ -256,9 +336,11 @@ int main(int argc, char** argv) {
   if (strcmp(command, "v") == 0) {
     ok = _load(&ps, path);
   } else if (strcmp(command, "p") == 0) {
-    ok = _load(&ps, path) && _parse_stdin(&ps, path);
-  } else if (strcmp(command, "c") == 0) {
-    ok = _check_prefix(prefix) && _load(&ps, path) && _write_header(&ps, prefix);
+    ok = _load(&ps, path) && _check_hooks(&ps, path) && _parse_stdin(&ps);
+  } else if (is_c) {
+    ok = _check_prefix(prefix) && _load(&ps, path) && _write_header(&ps, prefix, output);
+  } else if (is_w) {
+    ok = _check_js_path(output) && _load(&ps, path) && _write_js(&ps, output);
   } else {
     _usage();
   }

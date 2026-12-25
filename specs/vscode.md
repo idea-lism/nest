@@ -8,7 +8,7 @@ In `vscode/`: syntax highlighting, errors in `.nest` files, and a workbench to t
 - Live: a valid change of the grammar shows in the text by itself, and so does any change of the text.
 - A broken grammar or a slow parser never disturbs editing.
 
-Not yet: outline, go to definition, completion, a view of the tree, C hooks in the workbench.
+Not yet: outline, go to definition, completion, a view of the tree, the user's hooks in the workbench.
 
 ## Constraints
 
@@ -33,7 +33,10 @@ Not yet: outline, go to definition, completion, a view of the tree, C hooks in t
 - **When `nest s` reports no error, the grammar goes to `nest w - -o -`** by stdin, so it need not be saved. A newer
   change stops one that still runs: the kotlin grammar takes about half a second.
 - **The last good parser stays** while the grammar is broken. The status bar says that it is an old one, and why.
-- **Parsers run in a worker** with a time limit. One that exceeds it is killed, and the next change starts a new one.
+- **Hooks are answered by `%example` lines**, with `exampleHooks`. If a hook whose result matters has none, there is
+  no new parser.
+- **Parsers run in a worker** with a time limit. One that exceeds it is killed, and the next change starts a new one. The
+  worker imports the module from memory: no file is written.
 - **The text gets a language of its own** while the workbench is open, so no other extension colors it.
 
 ### Colors

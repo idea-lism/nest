@@ -3,14 +3,14 @@ name: CI
 on:
   push:
     branches: [main, master]
-    tags: ['v*', '!v*-*'] # candidates: prove.yml
+    tags: ['v*', '!v*-*'] # candidates: prove.yml and wasm.yml
   pull_request:
 
 env:
   MODE: ${{ startsWith(github.ref, 'refs/tags/') && 'release' || 'debug' }}
 
 jobs:
-  # vX.Y.Z needs a candidate vX.Y.Z-rc.N of the same commit that has passed prove.yml.
+  # vX.Y.Z needs a candidate vX.Y.Z-rc.N of the same commit that has passed prove.yml and wasm.yml.
   proved:
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
@@ -22,9 +22,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh run list --workflow prove.yml --commit "$GITHUB_SHA" --status success --json headBranch --jq '.[].headBranch' > candidates
-          cat candidates
-          grep "^$GITHUB_REF_NAME-rc\." candidates || { echo "::error::no $GITHUB_REF_NAME-rc.N of this commit has passed prove.yml"; exit 1; }
+          for workflow in prove.yml wasm.yml; do
+            gh run list --workflow $workflow --commit "$GITHUB_SHA" --status success --json headBranch --jq '.[].headBranch' > candidates
+            cat candidates
+            grep "^$GITHUB_REF_NAME-rc\." candidates || { echo "::error::no $GITHUB_REF_NAME-rc.N of this commit has passed $workflow"; exit 1; }
+          done
 
   macos:
     needs: proved
@@ -37,8 +39,8 @@ jobs:
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: "3.3"
-      - name: Install ninja
-        run: brew install ninja
+      - name: Install ninja and wasm-ld
+        run: brew install ninja lld
       - name: Build and test
         run: scripts/test "$MODE"
       - name: Package release
@@ -61,17 +63,23 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       CC: clang-18
+      WASM_LD: wasm-ld-18
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24 # the first one with 64-bit memory for wasm
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: "3.3"
       - name: Install deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build clang-18 libclang-rt-18-dev
+          sudo apt-get install -y ninja-build clang-18 libclang-rt-18-dev lld-18
       - name: Build and test
         run: scripts/test "$MODE"
+      - name: Test wasm
+        run: scripts/test_wasm "$MODE"
       - name: Package release
         if: startsWith(github.ref, 'refs/tags/')
         run: |
@@ -102,6 +110,7 @@ jobs:
           msystem: CLANG64
           install: >-
             mingw-w64-clang-x86_64-clang
+            mingw-w64-clang-x86_64-lld
             mingw-w64-clang-x86_64-ninja
             diffutils
             ruby

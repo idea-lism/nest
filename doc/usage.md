@@ -253,3 +253,64 @@ file:
 cc -std=c11 -DCONF_IMPLEMENTATION -DCONF_MAIN -x c conf.h -o conf
 ./conf input.txt
 ```
+
+## JS instead of C
+
+`nest w conf.nest -o conf.mjs` writes the same parser as a JS module, and its types for TypeScript to `conf.d.mts`. It has no
+dependencies either, and needs 64-bit memory for wasm: Chrome 133, Firefox 134, Safari 27.3, Node 24, or later.
+
+`main.mjs`, the program from above:
+
+```js
+import { open } from "./conf.mjs";
+
+function show(value) {
+  if (!value.$is.list) {
+    return value.$text;
+  }
+  return value.list.$failed ? "?" : `[ ${[...value.list.value].map(show).join(" ")} ]`;
+}
+
+function printVersion(version) {
+  for (const { start, message } of version.errors) {
+    console.log(`line ${version.text.slice(0, start).split("\n").length}: ${message}`);
+  }
+  for (const setting of version.root.setting) {
+    console.log(setting.name.$text, show(setting.value));
+  }
+}
+
+const conf = await open();
+const first = conf.parse("size = 5;\nsides = [1 2];\n");
+printVersion(first);
+const second = conf.edit(first, "size = 5;\nsides = [1, 2];\n");
+printVersion(second);
+```
+
+```
+$ nest w conf.nest -o conf.mjs && node main.mjs
+line 2: [list]: syntax error at @number
+size 5
+sides ?
+size 5
+sides [ 1 2 ]
+```
+
+What differs from C:
+
+- **Nodes** have the fields of the structs above, and `$start`, `$end`, `$text` and `$failed`. `$is` tells the branch. A missing
+  node is `null`. A repetition is an iterable, empty if there is nothing.
+- **Positions** are offsets in the JS string, `version.text`.
+- **`edit`** finds out by itself what has changed.
+- **Nothing to free.** All versions stay valid.
+- **`conf.tokens(text)`** gives `{ terms, errors }`: all tokens and scopes, ignored tokens too, for highlighting.
+
+Hooks go to `open`. One that is missing makes it throw:
+
+```
+const conf = await open({ hooks: { my_hook: (start, end, text) => 0 }, save, load });
+```
+
+`save` returns the state of the hooks as a 32-bit integer, `load` gets it back. Leave out both if there is no state. The module also
+exports `exampleHooks`, which answer from the `%example` lines like `nest p`. If a hook throws, so does `parse`, and the parser
+can't be used any more.

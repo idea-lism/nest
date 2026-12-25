@@ -1,0 +1,10 @@
+#!/bin/sh
+# specs/wasm.md
+# Usage: scripts/test_wasm [release|debug]. Needs a node with 64-bit memory for wasm: 24 or later.
+set -e
+
+mode="${1:-release}"
+ruby config.rb "$mode"
+ninja "build/$mode/nest"
+
+NEST="$PWD/build/$mode/nest" node --test test/test_wasm.js

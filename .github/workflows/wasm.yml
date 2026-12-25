@@ -1,0 +1,36 @@
+name: Wasm
+
+# A release candidate, like prove.yml: the types of `nest w`, and the VS Code extension with its output.
+on:
+  push:
+    tags: ['v*-rc.*']
+
+jobs:
+  extension:
+    runs-on: ubuntu-24.04
+    env:
+      CC: clang-18
+      WASM_LD: wasm-ld-18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24 # the first one with 64-bit memory for wasm
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+      - name: Install deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build clang-18 lld-18
+      - name: Build nest
+        run: |
+          ruby config.rb release
+          ninja build/release/nest
+      - name: Check the types
+        run: scripts/test_types
+      - name: Test the VS Code extension
+        working-directory: vscode
+        env:
+          NEST: ${{ github.workspace }}/build/release/nest
+        run: npm test

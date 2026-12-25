@@ -168,6 +168,9 @@ typedef struct {
   int32_t name_id;  // -1 for a repeated literal: no field
   int32_t index;    // from 1, counts the uses of the name on the path
   int32_t field_id; // in Gen.fields
+  LlSymbol symbol;
+  bool is_list;
+  bool is_optional; // or in a group
 } Slot;
 typedef Slot* Slots;
 
@@ -188,6 +191,7 @@ typedef struct {
   Symtab fields;   // names in the struct
   Numbers tag_ids; // in source order
   int32_t choice_bitsize;
+  int32_t group_depth; // of what is laid out
 
   // While writing its getter
   int32_t slot_at;
@@ -207,8 +211,13 @@ static bool _is_literal(Gen* g, LlSymbol symbol) {
   return symbol > 0 && bitset_contains(g->literals, (uint32_t)symbol);
 }
 
-static void _add_slot(Gen* g, LlSymbol symbol) {
-  Slot slot = {.name_id = -1};
+static void _add_slot(Gen* g, LlUnit* unit, LlSymbol symbol) {
+  Slot slot = {
+      .name_id = -1,
+      .symbol = symbol,
+      .is_list = ll_is_repetition(unit),
+      .is_optional = ll_is_optional(unit) || g->group_depth,
+  };
   if (!_is_literal(g, symbol)) {
     LlRule* rule = ll_definition(g->rules, symbol);
     slot.name_id = symtab_intern(&g->names, rule ? rule->name : symtab_get(g->tokens, symbol));
@@ -227,6 +236,7 @@ static void _add_group(Gen* g, LlUnit* unit) {
   Numbers after = _copy(g->used);
   size_t name_size = darray_size(g->used);
   g->choice_bitsize += ll_group_bitsize(unit);
+  g->group_depth++;
   for (size_t i = 0; i < darray_size(unit->branches); i++) {
     memcpy(g->used, before, name_size * sizeof(int32_t));
     if (unit->branches[i].tag_id) {
@@ -237,6 +247,7 @@ static void _add_group(Gen* g, LlUnit* unit) {
       after[j] = g->used[j] > after[j] ? g->used[j] : after[j];
     }
   }
+  g->group_depth--;
   darray_del(before);
   darray_del(g->used);
   g->used = after;
@@ -251,10 +262,10 @@ static void _add_units(Gen* g, LlUnits units) {
     }
     g->choice_bitsize += ll_is_optional(unit);
     if (ll_is_repetition(unit) || !_is_literal(g, unit->symbol)) {
-      _add_slot(g, unit->symbol);
+      _add_slot(g, unit, unit->symbol);
     }
     if (unit->separator && !_is_literal(g, unit->separator)) {
-      _add_slot(g, unit->separator);
+      _add_slot(g, unit, unit->separator);
     }
   }
 }
@@ -474,4 +485,153 @@ void tree_gen_getters(LlRules rules, Symtab* tokens, Symtab* tags, Bitset* liter
   Gen g = {.rules = rules, .tokens = tokens, .tags = tags, .literals = literals, .prefix = prefix, .out = out};
   codegen_template(out, prefix, HELPERS);
   _each_rule(&g, _getter);
+}
+
+// --- For JS: src/wasm/loader.js reads the layouts ---
+
+// All uses of a name in a rule
+typedef struct {
+  bool is_list;     // in one of them
+  bool is_optional; // in all of them
+  bool is_token;
+  LlRule* rule;
+} Field;
+
+static Field _field(Gen* g, int32_t field_id) {
+  Field field = {.is_optional = true};
+  for (size_t i = 0; i < darray_size(g->slots); i++) {
+    Slot* slot = &g->slots[i];
+    if (slot->name_id < 0 || slot->field_id != field_id) {
+      continue;
+    }
+    LlRule* rule = ll_definition(g->rules, slot->symbol);
+    field.is_list |= slot->is_list;
+    field.is_optional &= slot->is_optional;
+    field.is_token |= !rule;
+    field.rule = rule ? rule : field.rule;
+  }
+  return field;
+}
+
+// What the next slot holds
+static void _layout_slot(Gen* g, const char* key) {
+  Slot* slot = &g->slots[g->slot_at++];
+  LlRule* rule = ll_definition(g->rules, slot->symbol);
+  fprintf(g->out, "\"%s\":{\"rule\":%d", key, rule ? (int32_t)(rule - g->rules) : -1);
+  if (slot->name_id >= 0) {
+    fprintf(g->out, ",\"field\":\"%s\"", symtab_get(&g->fields, slot->field_id));
+  }
+  fputc('}', g->out);
+}
+
+static void _layout_units(Gen* g, LlUnits units);
+
+static void _layout_group(Gen* g, LlUnit* unit) {
+  int32_t bitsize = ll_group_bitsize(unit);
+  fprintf(g->out, "\"bit\":%d,\"bitsize\":%d,\"branches\":[", g->choice_at, bitsize);
+  g->choice_at += bitsize;
+  for (size_t i = 0; i < darray_size(unit->branches); i++) {
+    fputs(i ? ",{" : "{", g->out);
+    if (unit->branches[i].tag_id) {
+      fprintf(g->out, "\"tag\":\"%s\",", symtab_get(g->tags, unit->branches[i].tag_id));
+    }
+    fputs("\"units\":", g->out);
+    _layout_units(g, unit->branches[i].units);
+    fputc('}', g->out);
+  }
+  fputc(']', g->out);
+}
+
+static void _layout_units(Gen* g, LlUnits units) {
+  const char* comma = "";
+  fputc('[', g->out);
+  for (size_t i = 0; i < darray_size(units); i++) {
+    LlUnit* unit = &units[i];
+    bool is_list = ll_is_repetition(unit);
+    if (!unit->branches && !is_list && _is_literal(g, unit->symbol)) {
+      g->choice_at += ll_is_optional(unit);
+      continue; // not stored
+    }
+    fprintf(g->out, "%s{", comma);
+    comma = ",";
+    if (unit->branches) {
+      _layout_group(g, unit);
+    } else {
+      if (ll_is_optional(unit)) {
+        fprintf(g->out, "\"bit\":%d,", g->choice_at++);
+      }
+      _layout_slot(g, is_list ? "elements" : "child");
+      if (unit->separator && !_is_literal(g, unit->separator)) {
+        fputc(',', g->out);
+        _layout_slot(g, "separators");
+      }
+    }
+    fputc('}', g->out);
+  }
+  fputc(']', g->out);
+}
+
+static void _layout(Gen* g, LlRule* rule) {
+  fprintf(g->out, "%s{\"name\":\"%s\",\"isScope\":%s,\"choiceBytesize\":%d,\"fields\":[", rule == g->rules ? "" : ",\n",
+          rule->name, rule->scope_id ? "true" : "false", (g->choice_bitsize + 7) / 8);
+  for (int32_t i = 0; i < (int32_t)symtab_count(&g->fields); i++) {
+    fprintf(g->out, "%s{\"name\":\"%s\",\"isList\":%s}", i ? "," : "", symtab_get(&g->fields, i),
+            _field(g, i).is_list ? "true" : "false");
+  }
+  fputs("],\"tags\":[", g->out);
+  for (size_t i = 0; i < darray_size(g->tag_ids); i++) {
+    fprintf(g->out, "%s\"%s\"", i ? "," : "", symtab_get(g->tags, g->tag_ids[i]));
+  }
+  fputs("],\"units\":", g->out);
+  _layout_units(g, rule->units);
+  fputc('}', g->out);
+}
+
+static void _type(Gen* g, LlRule* rule) {
+  fprintf(g->out, "  \"%s\": Node", rule->name);
+  if (!_has_struct(g)) {
+    fputs(";\n", g->out);
+    return;
+  }
+  fputs(" & {\n", g->out);
+  if (darray_size(g->tag_ids)) {
+    fputs("    readonly $is: {\n", g->out);
+    for (size_t i = 0; i < darray_size(g->tag_ids); i++) {
+      fprintf(g->out, "      readonly \"%s\": boolean;\n", symtab_get(g->tags, g->tag_ids[i]));
+    }
+    fputs("    };\n", g->out);
+  }
+  for (int32_t i = 0; i < (int32_t)symtab_count(&g->fields); i++) {
+    Field field = _field(g, i);
+    fprintf(g->out, "    readonly \"%s\": %s%s", symtab_get(&g->fields, i), field.is_list ? "Iterable<" : "",
+            field.is_token ? "Node" : "");
+    if (field.rule) {
+      fprintf(g->out, "%sRules[\"%s\"]", field.is_token ? " | " : "", field.rule->name);
+    }
+    // a scope with an error has no fields
+    fputs(field.is_list ? ">;\n" : field.is_optional || rule->scope_id ? " | null;\n" : ";\n", g->out);
+  }
+  fputs("  };\n", g->out);
+}
+
+static void _every_rule(Gen* g, void (*write)(Gen* g, LlRule* rule)) {
+  for (size_t i = 0; i < darray_size(g->rules); i++) {
+    _open_rule(g, &g->rules[i]);
+    write(g, &g->rules[i]);
+    _close_rule(g);
+  }
+}
+
+void tree_gen_layouts(LlRules rules, Symtab* tokens, Symtab* tags, Bitset* literals, FILE* out) {
+  Gen g = {.rules = rules, .tokens = tokens, .tags = tags, .literals = literals, .out = out};
+  fputc('[', out);
+  _every_rule(&g, _layout);
+  fputc(']', out);
+}
+
+void tree_gen_types(LlRules rules, Symtab* tokens, Symtab* tags, Bitset* literals, FILE* out) {
+  Gen g = {.rules = rules, .tokens = tokens, .tags = tags, .literals = literals, .out = out};
+  fputs("export interface Rules {\n", out);
+  _every_rule(&g, _type);
+  fputs("}\n", out);
 }

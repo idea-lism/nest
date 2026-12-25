@@ -17,10 +17,15 @@ static const char* _scope_name(ParseState* ps, int32_t scope_id) {
   return ps->vpa.scopes[(size_t)scope_id - symtab_count(&ps->vpa.tokens) - 1].name;
 }
 
+static bool _is_token(ParseState* ps, int32_t term_id) { return term_id <= (int32_t)symtab_count(&ps->vpa.tokens); }
+
+static const char* _term_name(ParseState* ps, int32_t term_id) {
+  return _is_token(ps, term_id) ? symtab_get(&ps->vpa.tokens, term_id) : _scope_name(ps, term_id);
+}
+
 static void _print_term(ParseState* ps, int32_t term_id, FILE* out) {
-  bool is_token = term_id <= (int32_t)symtab_count(&ps->vpa.tokens);
-  const char* name = is_token ? symtab_get(&ps->vpa.tokens, term_id) : _scope_name(ps, term_id);
-  fputs(is_token ? "@" : "", out);
+  const char* name = _term_name(ps, term_id);
+  fputs(_is_token(ps, term_id) ? "@" : "", out);
   print_escaped(name, (int32_t)strlen(name), out);
 }
 
@@ -39,28 +44,30 @@ static void _print_position(const char* text, int32_t cp_index, FILE* out) {
   fprintf(out, "%d:%d: ", line, col);
 }
 
+int32_t error_message(char* message, size_t size, ParseState* ps, TreeError error) {
+  if (error.kind == TREE_SKIPPED) {
+    return snprintf(message, size, "token error");
+  }
+  const char* scope = _scope_name(ps, error.scope_id);
+  if (error.kind == TREE_UNCLOSED) {
+    return snprintf(message, size, "unclosed %s", scope);
+  }
+  if (!error.term_id) {
+    return snprintf(message, size, "[%s]: ends too early", scope);
+  }
+  return snprintf(message, size, "[%s]: syntax error at %s%s", scope, _is_token(ps, error.term_id) ? "@" : "",
+                  _term_name(ps, error.term_id));
+}
+
 void print_errors(ParseState* ps, TreeErrors errors, const char* text, FILE* out) {
   for (size_t i = 0; i < darray_size(errors); i++) {
-    TreeError error = errors[i];
-    _print_position(text, error.span.start, out);
-    switch (error.kind) {
-    case TREE_SKIPPED:
-      fputs("token error", out);
-      break;
-    case TREE_UNCLOSED:
-      fprintf(out, "unclosed %s", _scope_name(ps, error.scope_id));
-      break;
-    case TREE_REJECTED:
-      fprintf(out, "[%s]: ", _scope_name(ps, error.scope_id));
-      if (error.term_id) {
-        fputs("syntax error at ", out);
-        _print_term(ps, error.term_id, out);
-      } else {
-        fputs("ends too early", out);
-      }
-      break;
-    }
+    int32_t size = error_message(NULL, 0, ps, errors[i]);
+    char* message = darray_new(sizeof(char), (size_t)size + 1);
+    error_message(message, (size_t)size + 1, ps, errors[i]);
+    _print_position(text, errors[i].span.start, out);
+    print_escaped(message, size, out);
     fputc('\n', out);
+    darray_del(message);
   }
 }
 

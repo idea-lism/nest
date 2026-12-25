@@ -19,7 +19,7 @@
 typedef struct {
   uint32_t elem_cap;
   uint32_t elem_size;
-  size_t elem_count;
+  uint64_t elem_count; // 16 bytes on 32-bit targets too, so elems are aligned
 } DarrayHeader;
 
 static DarrayHeader* _header(void* a) { return (DarrayHeader*)a - 1; }

@@ -50,7 +50,8 @@ Next: `./nest h syntax` for grammars, `./nest h usage` for a complete C program.
 
 ## Build
 
-To build `nest` itself, you need clang, Ruby and [Ninja](https://ninja-build.org/).
+To build `nest` itself, you need clang, Ruby, [Ninja](https://ninja-build.org/) and `wasm-ld`, a part of LLVM's `lld`:
+`brew install lld`, or `apt install lld`. If it has another name, set `WASM_LD`.
 
 ```
 ruby config.rb debug    # or: ruby config.rb release
@@ -62,6 +63,7 @@ ninja
 ```
 scripts/test            # release mode
 scripts/test debug      # debug mode with sanitizers
+scripts/test_wasm       # the output of nest w. Needs Node.js 24 or later
 ```
 
 ## Usage
@@ -117,12 +119,35 @@ This produces `<prefix>.h` (here `calc.h`), a single self-contained header. In o
 Options:
 
 - `-p <prefix>` — generated function prefix (required; must match `[a-zA-Z]\w*`, max 64 chars)
+- `-o <file>` — write to this file instead, or to stdout if it is `-`
+
+With `-` as grammar, `nest c`, `nest w` and `nest v` read it from stdin.
 
 The generated `<prefix>.h`:
 
 - Declares `<prefix>_parse()`, `<prefix>_edit()` to parse again after an edit, and getters for the tree
 - Provides `<prefix>_tok_name()`, the name of every `<PREFIX>_TOK_*` and `<PREFIX>_SCOPE_*` id
 - With `<PREFIX>_MAIN` defined, `main()` reads the file named by `argv[1]`, runs `<prefix>_parse()`, and prints errors, token list, and AST
+
+### JS
+
+```
+nest w grammar.nest -o grammar.mjs
+```
+
+A JS module with the parser as wasm in it, and its types for TypeScript in `grammar.d.mts`. It has a tree, edits and hooks, like the
+C header, and needs an engine with 64-bit memory for wasm: Chrome 133, Firefox 134, Safari 27.3, Node 24, or later. See
+`nest h usage`.
+
+### Editors
+
+```
+nest s
+```
+
+A [language server](https://microsoft.github.io/language-server-protocol/) for `.nest` files, on stdin and stdout: all errors of a
+grammar while you type. The VS Code extension in [vscode](vscode/README.md) uses it, and has a workbench to try a grammar on a
+text.
 
 ### Documentation
 

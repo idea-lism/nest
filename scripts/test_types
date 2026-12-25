@@ -1,0 +1,20 @@
+#!/bin/sh
+# specs/wasm.md: the types of `nest w`, for each example, and in a program that uses them.
+# Usage: scripts/test_types [release|debug]. Needs Node.js, and downloads TypeScript.
+set -e
+
+mode="${1:-release}"
+ruby config.rb "$mode"
+ninja "build/$mode/nest"
+
+dir="build/$mode/types"
+rm -rf "$dir"
+mkdir -p "$dir"
+cp test/types/main.mts "$dir"
+"build/$mode/nest" w test/types/sums.nest -o "$dir/sums.mjs"
+for example in test/examples/*/; do
+  "build/$mode/nest" w "${example}grammar.nest" -o "$dir/$(basename "$example").mjs" 2> /dev/null
+done
+
+npx --yes --package typescript@7.1.2 tsc --noEmit --strict --target esnext --module nodenext --types "" "$dir"/*.mts
+echo "types ok"

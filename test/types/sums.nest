@@ -1,0 +1,23 @@
+[[vpa]]
+%ignore @space
+main = {
+  /\d+/ @number
+  /[a-z]+/ &.is_known @name
+  /[+\-]/ .count @op
+  / +/ @space
+  list
+  EOF .end
+}
+list = "(" .begin {
+  /\d+/ @number
+  ")" .end
+}
+[[ll]]
+main = sum
+sum = item+<@op>
+item = [
+  @number : constant
+  @name @number? : power
+  list
+]
+list = @number*

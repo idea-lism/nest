@@ -67,7 +67,7 @@ The lexer stays simple: it only solves the state and macro problem.
 
 Hooks receive the match as a `Span`. With `%effect`, a hook returns a bitset of its declared effects, at most 32 (details in [vpa](vpa.md)).
 
-`%example` gives the result of a user hook for one matched text. Only `nest p` and `nest w` use it, as a stub for the C function:
+`%example` gives the result of a user hook for one matched text. `nest p` uses it as a stub for the C function, and `nest w` for its `exampleHooks` ([wasm](wasm.md)):
 
 ```nest
 %example "int" .is_type = true

@@ -5,7 +5,7 @@ plain C.
 
 - `nest c`: one header. Declarations, then under `<PREFIX>_IMPLEMENTATION` the runtime source + the MIR module as C, by mir2c.
 - `nest l`, `nest p`, `nest s`: the same module, by MIR's JIT.
-- `nest w`: the same module as a wasm module, ahead of time ([wasm](wasm.md)).
+- `nest w`: the same module as a wasm module, ahead of time, inside a JS module ([wasm](wasm.md)).
 - The runtime is `ustr`, `darray`, `tree`, `ll_parser` and `lexer`. In the header it is `static`, and the user only sees functions with the prefix ([cli](cli.md)), so two parsers fit in one program.
 - DFAs and the LL(1) prediction table become branches, not data tables.
 
@@ -42,10 +42,10 @@ Only an output format next to mir2c. No JIT: MIR itself never runs as wasm.
 void MIR_module2wasm(MIR_context_t ctx, FILE* f, MIR_module_t m); // finished, not loaded or linked
 ```
 
-- Out comes one complete wasm32 module, without a start function or data.
-- Functions of the module are exported by name. Imports come from module `nest`, with the type of their proto, and so
+- Out comes one complete wasm64 module, without a start function or data.
+- Functions of the module are exported by name. Imports come from module `env`, with the type of their proto, and so
   does `memory`.
-- `i64` stays `i64`. An address is the low 32 bits.
+- `i64` stays `i64`. So is an address.
 - Instructions that nest generates: `MOV`, also of an `i32` to memory, `AND`, `EQ`, `NE`, `BEQ`, `BLE`, `BF`, `JMP`,
   `CALL`, `RET`, and labels. Another one is a fatal error, not wrong code.
 - Labels are jumped to in any order, forward and backward: DFA states form arbitrary graphs.

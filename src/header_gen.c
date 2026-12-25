@@ -2,10 +2,9 @@
 #include "header_gen.h"
 #include "codegen.h"
 #include "darray.h"
-#include "ll_gen.h"
 #include "main_gen.h"
+#include "module_gen.h"
 #include "tree_gen.h"
-#include "vpa_gen.h"
 
 #include <ctype.h>
 #include <string.h>
@@ -199,14 +198,7 @@ static void _tok_name(Gen* g) {
 
 static void _code(Gen* g) {
   MIR_context_t ctx = MIR_init();
-  MIR_module_t module = MIR_new_module(ctx, "nest");
-  vpa_gen(ctx, &g->ps->vpa);
-  LlError error;
-  LlTable* table = ll_compile(g->ps->ll_rules, &error); // post_process has checked it
-  ll_gen(ctx, table, g->ps->literals);
-  ll_table_del(table);
-  MIR_finish_module(ctx);
-  codegen_write_c(ctx, module, g->out);
+  codegen_write_c(ctx, module_gen(ctx, g->ps).module, g->out);
   MIR_finish(ctx);
 }
 

@@ -825,13 +825,22 @@ bool pp_check_examples(ParseState* ps) {
   return !ps->error[0];
 }
 
+bool pp_does_result_matter(ParseState* ps, int32_t hook_id) {
+  return _effects(ps, hook_id) || _is_predicate(ps, hook_id);
+}
+
+bool pp_lacks_example(ParseState* ps, int32_t hook_id) {
+  for (size_t i = 0; i < darray_size(ps->examples); i++) {
+    if (ps->examples[i].hook_id == hook_id) {
+      return false;
+    }
+  }
+  return pp_does_result_matter(ps, hook_id);
+}
+
 int32_t pp_hook_without_example(ParseState* ps) {
   for (int32_t hook_id = HOOK_ID_FIRST_USER; hook_id <= (int32_t)symtab_count(&ps->vpa.hooks); hook_id++) {
-    bool has_example = false;
-    for (size_t i = 0; i < darray_size(ps->examples); i++) {
-      has_example |= ps->examples[i].hook_id == hook_id;
-    }
-    if (!has_example && (_effects(ps, hook_id) || _is_predicate(ps, hook_id))) {
+    if (pp_lacks_example(ps, hook_id)) {
       return hook_id;
     }
   }

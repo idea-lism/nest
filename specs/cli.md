@@ -10,7 +10,7 @@
 | `nest v <grammar.nest>` | — | nothing if the grammar is valid, else the first error on stderr |
 | `nest p <grammar.nest>` | source on stdin | AST (text) on stdout, or errors on stderr |
 | `nest c <grammar.nest> -p <prefix> [-o <file>]` | — | a C header: `<file>`, or `<prefix>.h` in the current directory |
-| `nest w <grammar.nest> -o <file>` | — | a wasm module ([wasm](wasm.md)) |
+| `nest w <grammar.nest> -o <file>` | — | a JS module with the parser as wasm, and its types ([wasm](wasm.md)) |
 | `nest s` | LSP messages on stdin | LSP messages on stdout ([server](server.md)) |
 | `nest h syntax` | — | prints `doc/nest_syntax.md`, then `specs/bootstrap.nest` as its last section |
 | `nest h skill` | — | prints `doc/skill.md`: caveats and tricks |
@@ -24,7 +24,7 @@
 `v`, `p`, `c` and `w` print `<file>:<line>:<col>: warning: <message>` on stderr if a trial run may take exponential time
 ([post process](post_process.md)). The exit code stays 0.
 
-`nest p` and `nest w` can't run the user's C hooks: `%example` lines give their results ([parse](parse.md)). A hook whose result matters
+`nest p` can't run the user's C hooks: `%example` lines give their results ([parse](parse.md)). A hook whose result matters
 (it has an `%effect`, or is used behind `&` or `!`) but has no example is an error.
 
 ## lex

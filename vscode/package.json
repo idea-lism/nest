@@ -1,17 +1,24 @@
 {
   "name": "nest",
   "displayName": "Nest",
-  "description": "Syntax highlighting for Nest grammar files",
+  "description": "Syntax highlighting, errors and a workbench for Nest grammar files",
   "version": "0.0.1",
   "publisher": "nest-lang",
   "license": "BSD-2-Clause",
   "engines": {
-    "vscode": "^1.85.0"
+    "vscode": "^1.101.0"
   },
   "categories": [
     "Programming Languages"
   ],
+  "main": "./src/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  },
   "scripts": {
+    "test": "node --test test/*.test.js",
     "deploy": "pnpm dlx @vscode/vsce package --allow-missing-repository --out nest.vsix && code --install-extension nest.vsix --force"
   },
   "contributes": {
@@ -26,6 +33,12 @@
           ".nest"
         ],
         "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "nest-text",
+        "aliases": [
+          "Nest Workbench Text"
+        ]
       }
     ],
     "grammars": [
@@ -34,6 +47,37 @@
         "scopeName": "source.nest",
         "path": "./syntaxes/nest.tmLanguage.json"
       }
-    ]
+    ],
+    "configuration": {
+      "title": "Nest",
+      "properties": {
+        "nest.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Absolute path of the `nest` program. If it is empty, the extension downloads one from GitHub, after asking."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "nest.openWorkbench",
+        "title": "Open Workbench",
+        "category": "Nest"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "nest.openWorkbench",
+          "when": "editorLangId == nest"
+        }
+      ]
+    },
+    "configurationDefaults": {
+      "[nest-text]": {
+        "editor.semanticHighlighting.enabled": true
+      }
+    }
   }
 }

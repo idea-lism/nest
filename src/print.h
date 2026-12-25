@@ -7,6 +7,8 @@
 #include <stdio.h>
 
 void print_escaped(const char* s, int32_t size, FILE* out);
+// What is wrong, without the position. Names are not escaped. Returns the size, like snprintf.
+int32_t error_message(char* message, size_t size, ParseState* ps, TreeError error);
 // `text`: the ustr that was parsed
 void print_errors(ParseState* ps, TreeErrors errors, const char* text, FILE* out);
 // Of a version without errors

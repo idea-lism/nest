@@ -15,8 +15,13 @@ bool pp_validate_vpa_scopes(ParseState* ps);
 bool pp_match_scopes(ParseState* ps);
 bool pp_check_examples(ParseState* ps);
 
-// For a warning: a trial run of this scope can start itself again, so nested ones may take exponential time.
+#define PP_RECURSIVE_TRIAL "the trial of scope %s can start itself again, nested ones may take exponential time"
+// Then the scope gets this warning.
 bool pp_is_recursive_trial(ParseState* ps, VpaScope* scope);
 
-// A user hook whose result matters, but without an %example. 0 = none.
+// Of a user hook: it has an %effect, or is used behind & or !.
+bool pp_does_result_matter(ParseState* ps, int32_t hook_id);
+// It does, but there is no %example.
+bool pp_lacks_example(ParseState* ps, int32_t hook_id);
+// The first such hook, 0 = none.
 int32_t pp_hook_without_example(ParseState* ps);

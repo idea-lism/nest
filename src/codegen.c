@@ -3,6 +3,7 @@
 
 #include <ctype.h>
 #include <mir2c/mir2c.h>
+#include <mir2wasm/mir2wasm.h>
 
 void codegen_write_c(MIR_context_t ctx, MIR_module_t module, FILE* out) {
   // mir2c declares an import as `extern char name[]`, which clashes with the runtime's definition.
@@ -13,6 +14,17 @@ void codegen_write_c(MIR_context_t ctx, MIR_module_t module, FILE* out) {
     }
   }
   MIR_module2c(ctx, out, module);
+}
+
+void codegen_write_wasm(MIR_context_t ctx, MIR_module_t module, FILE* out) {
+  for (MIR_item_t item = DLIST_HEAD(MIR_item_t, module->items); item; item = DLIST_NEXT(MIR_item_t, item)) {
+    item->export_p |= item->item_type == MIR_func_item;
+  }
+  // Asks MIR to import the memory. Not in `module`: the JIT and C have no such thing.
+  MIR_new_module(ctx, "memory");
+  MIR_new_import(ctx, "memory");
+  MIR_finish_module(ctx);
+  MIR_module2wasm(ctx, out, NULL); // all modules
 }
 
 // Over ranges[from..to].

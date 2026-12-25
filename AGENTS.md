@@ -38,7 +38,14 @@ nest/
 │   ├── main_gen.c / .h       # <PREFIX>_MAIN: prints errors, tokens and tree of a file
 │   ├── print.c / print.h     # prints trees and errors for `nest p`
 │   ├── run.c / run.h         # `nest p` and `nest l`, by MIR's JIT
-│   ├── nest.c                # the `nest` command: v, c, h, r; p and l are in run.c
+│   ├── module_gen.c / .h     # grammar -> MIR module, for C, wasm and the JIT
+│   ├── wasm_gen.c / .h       # `nest w`: MIR module, runtime and loader in one JS module; its types
+│   ├── wasm/                 # loader.js: the JS around the parser, types.d.ts: fixed types; runtime.c: the runtime for wasm,
+│   │                         # reports terms; libc.c, include/: what it needs of libc
+│   ├── jit.c / jit.h         # grammar -> lexer and parser in memory, by MIR's JIT
+│   ├── server.c / server.h   # `nest s`: language server
+│   ├── json.c / json.h       # JSON for the server
+│   ├── nest.c                # the `nest` command: v, c, h; p and l are in run.c, s in server.c, w in wasm_gen.c
 │   ├── vpa.h                 # VPA/scoped-lexer data types
 │   ├── vpa_gen.c / .h        # scopes -> MIR: scanners, lookahead, actions
 │   ├── lexer.c / .h          # runtime lexer: scope stack, feeds the parser, skips old scopes after an edit
@@ -85,6 +92,11 @@ nest/
 │   ├── bootstrap_dump.c / .h # test helper: ParseState -> text
 │   ├── bootstrap_dump_generated.c # test helper: tree of the generated parser -> the same text
 │   ├── test_nest.c           # runs `nest`, compiles the headers: parse, edit, undo, hooks, errors
+│   ├── test_server.c         # runs `nest s`: random changes vs opening the final text, positions, malformed messages
+│   ├── test_wasm.js          # `nest w`: examples, random grammars and edits vs `nest p`, fields, hooks, malloc, failures
+│   ├── types/                # a program that uses the types of `nest w`, for scripts/test_types
+│   ├── test_json.c           # syntax, access, strings
+│   ├── sh.h                  # test helper: runs shell commands
 │   ├── test_re.c             # ReRange add/merge/negate/ignore-case, escapes
 │   ├── test_re_ir.c          # runs each op and matches texts, fragments, clone, validate
 │   ├── test_symtab.c         # intern/find/get/count
@@ -115,7 +127,7 @@ nest/
 │   ├── building.md           # build conventions
 │   ├── cli.md                # `nest` CLI
 │   ├── server.md             # `nest s`: language server for .nest files
-│   ├── wasm.md               # `nest w`: wasm module, its runtime and loader
+│   ├── wasm.md               # `nest w`: JS module, its API, runtime and loader
 │   ├── vscode.md             # VS Code extension: installing nest, workbench
 │   └── example_test.md       # end-to-end test contract
 │
@@ -126,6 +138,8 @@ nest/
 │
 ├── scripts/
 │   ├── test                  # build, run every test_* binary and the examples
+│   ├── test_wasm             # runs test_wasm.js. Needs Node.js 24
+│   ├── test_types            # checks the types of `nest w` with TypeScript
 │   ├── coverage              # HTML report of what the tests run
 │   ├── test_examples         # generated parsers on test/examples/
 │   ├── prove                 # checks proofs/, then their model against `nest p`. Needs Lean
@@ -141,7 +155,11 @@ nest/
 │
 ├── benchmark/                # speed, memory and edits against PackCC and tree-sitter, parse.c against its generated twin: ruby benchmark/run.rb
 ├── examples/                 # simple_nest: an interpreter on a generated parser
-├── vscode/                   # syntax highlighting for .nest files
+├── vscode/                   # VS Code extension, without dependencies. `pnpm test` runs its tests
+│   ├── src/                  # extension.js; server.js: client of `nest s`; install.js: downloads nest; workbench.js,
+│   │                         # with compile.js: runs `nest w`, worker.js: runs its output, colors.js
+│   ├── test/                 # against a stand-in for VS Code and a fake GitHub
+│   └── syntaxes/             # highlighting
 └── notes/                    # reference: automata, PEG
 ```
 

@@ -1,12 +1,10 @@
 #include "run.h"
 #include "aut_gen.h"
 #include "darray.h"
-#include "lexer.h"
-#include "ll_gen.h"
+#include "jit.h"
 #include "print.h"
 #include "re.h"
 #include "ustr.h"
-#include "vpa_gen.h"
 
 #include <mir-gen.h>
 #include <string.h>
@@ -31,54 +29,11 @@ static uint32_t _hook(void* data, int32_t hook_id, Span span) {
   return 0;
 }
 
-static void _load_runtime(MIR_context_t ctx) {
-  const struct {
-    const char* name;
-    void* addr;
-  } imports[] = {
-      {"lex_next", (void*)lex_next},       {"lex_accept", (void*)lex_accept},
-      {"lex_holds", (void*)lex_holds},     {"lex_feed", (void*)lex_feed},
-      {"lex_begin", (void*)lex_begin},     {"lex_end", (void*)lex_end},
-      {"lex_fail", (void*)lex_fail},       {"lex_hook", (void*)lex_hook},
-      {"ll_push", (void*)ll_push},         {"lex_undeclared", (void*)lex_undeclared},
-      {"ll_enter", (void*)ll_enter},       {"ll_open", (void*)ll_open},
-      {"ll_choose", (void*)ll_choose},     {"ll_drop", (void*)ll_drop},
-      {"lex_retreat", (void*)lex_retreat}, {"lex_try", (void*)lex_try},
-  };
-  for (size_t i = 0; i < sizeof(imports) / sizeof(imports[0]); i++) {
-    MIR_load_external(ctx, imports[i].name, imports[i].addr);
-  }
-}
-
 bool run_parser(ParseState* ps, const char* text) {
-  MIR_context_t ctx = MIR_init();
-  MIR_gen_init(ctx);
-  MIR_module_t module = MIR_new_module(ctx, "nest");
-  VpaFuncs funcs = vpa_gen(ctx, &ps->vpa);
-  LlError error;
-  LlTable* table = ll_compile(ps->ll_rules, &error); // post_process has checked it
-  MIR_item_t expand = ll_gen(ctx, table, ps->literals);
-  ll_table_del(table);
-  MIR_finish_module(ctx);
-  MIR_load_module(ctx, module);
-  _load_runtime(ctx);
-  MIR_link(ctx, MIR_set_gen_interface, NULL);
-
-  LexCode lex = {
-      .scan = (int64_t (*)(int64_t, int64_t))funcs.scan->addr,
-      .look = (int64_t (*)(int64_t, int64_t))funcs.look->addr,
-      .act = (void (*)(int64_t, int64_t))funcs.act->addr,
-      .eof = (int64_t (*)(int64_t, int64_t))funcs.eof->addr,
-      .hook = _hook,
-      .main_scope_id = vpa_main_scope_id(&ps->vpa),
-  };
-  LlCode ll = {
-      .expand = (void (*)(int64_t, int64_t, int64_t))expand->addr,
-      .term_size = (int32_t)(symtab_count(&ps->vpa.tokens) + darray_size(ps->vpa.scopes)) + 1,
-  };
+  Jit jit = jit_new(ps, _hook);
   Tree* tree = tree_new();
   Stub stub = {ps->examples, text};
-  uint32_t version = lex_run(&lex, &ll, tree, text, NULL, (LexUser){.data = &stub});
+  uint32_t version = lex_run(&jit.lex, &jit.ll, tree, text, NULL, (LexUser){.data = &stub});
   TreeErrors errors = tree_errors(tree, version);
   bool ok = darray_size(errors) == 0;
   if (ok) {
@@ -88,8 +43,7 @@ bool run_parser(ParseState* ps, const char* text) {
   }
   darray_del(errors);
   tree_del(tree);
-  MIR_gen_finish(ctx);
-  MIR_finish(ctx);
+  jit_del(&jit);
   return ok;
 }
 
