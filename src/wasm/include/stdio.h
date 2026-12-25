@@ -4,7 +4,7 @@
 
 typedef struct FILE FILE;
 
-#define stderr ((FILE*)0)
+#define stderr ((FILE*)1) // never read, but not NULL: clang checks that
 #define SEEK_SET 0
 #define SEEK_END 2
 
