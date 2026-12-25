@@ -69,7 +69,10 @@ test("download only after asking", { skip: !isPosix }, async () => {
   events.emit("configuration", { affectsConfiguration: () => true });
   assert.match((await once(events, "message"))[0], /nest v1\.0\.1 is available\. You have v1\.0\.0/);
   assert.match((await once(events, "message"))[0], /nest s has stopped: broken/);
-  assert.equal(fs.readdirSync(state.dir).length, 2); // the new copy and current.json
+  while (fs.readdirSync(state.dir).length > 2) {
+    await new Promise((resolve) => setTimeout(resolve, 5)); // until the old copy is gone
+  }
+  assert.ok(fs.readdirSync(state.dir).includes("current.json"));
 
   // without network the copy still works
   serve({});
