@@ -25,12 +25,20 @@ def lib name, srcs:, cflags: nil, includes: [], order_deps: []
   $system_includes.concat includes
 end
 
+def download url
+  URI.open(url, &:read)
+rescue OpenURI::HTTPError => e
+  puts "#{e.message}, trying once more..." # GitHub answers 503 now and then
+  sleep 2
+  URI.open(url, &:read)
+end
+
 # Download a zip and unpack it into dir, if dir is missing
 def fetch dir, from:
   return if Dir.exist?(dir)
   puts "Downloading #{from}..."
   FileUtils.mkdir_p(File.dirname(dir))
-  File.binwrite("#{dir}.zip", URI.open(from, &:read))
+  File.binwrite("#{dir}.zip", download(from))
   system "unzip", "-q", "#{dir}.zip", "-d", dir, exception: true
 end
 
