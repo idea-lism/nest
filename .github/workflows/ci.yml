@@ -116,6 +116,7 @@ jobs:
             mingw-w64-clang-x86_64-ninja
             diffutils
             ruby
+            unzip
           update: true
       - name: Build and test
         run: scripts/test "$MODE"

@@ -1,20 +1,8 @@
-fetch "build",
-  from: "https://raw.githubusercontent.com/sheredom/subprocess.h/b49c56e9fe214488493021017bf3954b91c7c1f5",
-  files: %w[subprocess.h]
-
-MIR_COMMIT = "a5d9fb0af841d183f8dd992d1a6a95e285786493"
+# The files of MIR that we use, packed on the branch lite-release of our fork
+MIR_COMMIT = "2de1185aba37049aa1351dc4f016944b1c87ed06"
 MIR_DIR = "build/mir-#{MIR_COMMIT[0, 8]}" # a new commit gets a new download
 
-fetch MIR_DIR,
-  from: "https://raw.githubusercontent.com/idea-lism/mir/#{MIR_COMMIT}",
-  files: %w[
-    LICENSE
-    mir.c mir.h mir-interp.c mir-alloc.h mir-alloc-default.c mir-code-alloc.h mir-code-alloc-default.c
-    mir-bitmap.h mir-dlist.h mir-hash.h mir-htab.h mir-reduce.h mir-varr.h
-    mir-aarch64.c mir-aarch64.h mir-x86_64.c mir-x86_64.h
-    mir-gen.c mir-gen.h mir-gen-aarch64.c mir-gen-x86_64.c real-time.h
-    mir2c/mir2c.c mir2c/mir2c.h mir2wasm/mir2wasm.c mir2wasm/mir2wasm.h
-  ]
+fetch MIR_DIR, from: "https://raw.githubusercontent.com/idea-lism/mir/#{MIR_COMMIT}/dist/mir-lite.zip"
 
 lib "mir",
   srcs: %W[#{MIR_DIR}/mir.c #{MIR_DIR}/mir-gen.c #{MIR_DIR}/mir2c/mir2c.c #{MIR_DIR}/mir2wasm/mir2wasm.c],

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../build/subprocess.h"
+#include "../vendor/subprocess.h"
 #include "crlf.h"
 
 #include <assert.h>

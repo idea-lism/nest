@@ -1,9 +1,9 @@
 // Compile a grammar with the JIT, and derive random sentences to feed it.
 #pragma once
 
-#include "../build/subprocess.h"
 #include "../src/ll_gen.h"
 #include "../src/ll_parser.h"
+#include "../vendor/subprocess.h"
 #include "ll_grammar.h"
 
 #include <assert.h>

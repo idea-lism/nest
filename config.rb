@@ -25,15 +25,13 @@ def lib name, srcs:, cflags: nil, includes: [], order_deps: []
   $system_includes.concat includes
 end
 
-# Download missing files into dir
-def fetch dir, from:, files:
-  files.each do |file|
-    dst = "#{dir}/#{file}"
-    next if File.exist?(dst)
-    puts "Downloading #{dst}..."
-    FileUtils.mkdir_p(File.dirname(dst))
-    File.binwrite(dst, URI.open("#{from}/#{file}", &:read))
-  end
+# Download a zip and unpack it into dir, if dir is missing
+def fetch dir, from:
+  return if Dir.exist?(dir)
+  puts "Downloading #{from}..."
+  FileUtils.mkdir_p(File.dirname(dir))
+  File.binwrite("#{dir}.zip", URI.open(from, &:read))
+  system "unzip", "-q", "#{dir}.zip", "-d", dir, exception: true
 end
 
 def exe name, srcs:, deps: [], order_deps: []

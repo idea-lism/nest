@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../build/subprocess.h"
+#include "../vendor/subprocess.h"
 #include "cc.h"
 #include "crlf.h"
 

@@ -155,6 +155,7 @@ nest/
 │
 ├── benchmark/                # speed, memory and edits against PackCC and tree-sitter, parse.c against its generated twin: ruby benchmark/run.rb
 ├── examples/                 # simple_nest: an interpreter on a generated parser
+├── vendor/                   # subprocess.h, for the tests: https://github.com/sheredom/subprocess.h at b49c56e9
 ├── vscode/                   # VS Code extension, without dependencies. `pnpm test` runs its tests
 │   ├── src/                  # extension.js; server.js: client of `nest s`; install.js: downloads nest; workbench.js,
 │   │                         # with compile.js: runs `nest w`, worker.js: runs its output, colors.js

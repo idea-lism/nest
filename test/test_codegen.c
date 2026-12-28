@@ -1,6 +1,6 @@
-#include "../build/subprocess.h"
 #include "../src/codegen.h"
 #include "../src/darray.h"
+#include "../vendor/subprocess.h"
 #include "cc.h"
 #include "codegen_runtime.h"
 

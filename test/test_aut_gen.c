@@ -1,8 +1,8 @@
-#include "../build/subprocess.h"
 #include "../src/aut_gen.h"
 #include "../src/codegen.h"
 #include "../src/darray.h"
 #include "../src/re_ir.h"
+#include "../vendor/subprocess.h"
 #include "aut_gen_runtime.h"
 #include "cc.h"
 
