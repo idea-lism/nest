@@ -310,6 +310,7 @@ static void test_all_effects(void) {
 
   // the errors of <PREFIX>_MAIN
   _expect_error("cd " DIR " && ./effects", " <file>");
+  _expect_error("cd " DIR " && ./effects abc.txt >&-", "stdout: ");
   _expect_error("cd " DIR " && ./effects none.txt", "none.txt: No such file");
   _expect_error("cd " DIR " && printf '\\377' > bad.txt && ./effects bad.txt", "invalid UTF-8 at byte 0");
   assert(!strstr(output, "usage"));

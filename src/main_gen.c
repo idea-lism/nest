@@ -160,6 +160,12 @@ static const char* MAIN = //
     "  darray_del(_$_tokens);\n"
     "  $_tree_del(tree);\n"
     "  ustr_del(text);\n"
+    "  bool has_failed = ferror(stdout);\n"
+    "  has_failed |= fclose(stdout) != 0;\n"
+    "  if (has_failed) {\n"
+    "    perror(\"stdout\");\n"
+    "    return 2;\n"
+    "  }\n"
     "  return error_size > 0;\n"
     "}\n";
 
