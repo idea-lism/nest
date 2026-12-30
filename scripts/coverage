@@ -14,6 +14,8 @@ for t in $tests; do
   echo "--- $t ---"
   "$t"
 done
+scripts/test_examples coverage
+NEST="$PWD/build/coverage/nest" node --test test/test_wasm.js # needs Node.js 24
 
 llvm_profdata="llvm-profdata"
 llvm_cov="llvm-cov"

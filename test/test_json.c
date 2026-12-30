@@ -113,7 +113,7 @@ static void test_access(void) {
 
 static void test_strings(void) {
   const char* src = "[\"\\\"\\\\\\/\\b\\f\\n\\r\\t\", \"\\u0000\\u00e9\\u20AC\\ud83d\\ude00😀\", "
-                    "\"\\ud83d\", \"\\ude00\\ud83d\\u0041\", \"\"]";
+                    "\"\\ud83d\", \"\\ude00\\ud83d\\u0041\", \"\\ud83d\\n\\ud83d\\ue000\", \"\"]";
   char* text = ustr_new(strlen(src), src);
   Json s = json_first(json_parse(text));
   _expect_string(s, "\"\\/\b\f\n\r\t", 8);
@@ -126,6 +126,8 @@ static void test_strings(void) {
                  "\xef\xbf\xbd\xef\xbf\xbd"
                  "A",
                  7);
+  s = json_next(s);
+  _expect_string(s, "\xef\xbf\xbd\n\xef\xbf\xbd\xee\x80\x80", 10); // U+E000 is the first one behind the surrogates
   s = json_next(s);
   _expect_string(s, "", 0);
   ustr_del(text);

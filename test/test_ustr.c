@@ -593,6 +593,15 @@ TEST(test_from_file) {
   assert(s && ustr_size(s) == 0);
   ustr_del(s);
   assert(!_from_file("a\xff", 2));
+  assert(!_from_file("a\xc3", 2)); // truncated
+  FILE* f = fopen(BUILD_DIR "/write_only", "wb");
+  assert(f && fputs("a", f) >= 0);
+  assert(!ustr_from_file(f));
+  fclose(f);
+}
+
+TEST(test_too_large) {
+  assert(!ustr_new((size_t)INT32_MAX + 1, "")); // before it reads any
 }
 
 int main(void) {
@@ -652,6 +661,7 @@ int main(void) {
   RUN(test_simd);
   RUN(test_encode);
   RUN(test_from_file);
+  RUN(test_too_large);
 
   printf("all ok\n");
   return 0;

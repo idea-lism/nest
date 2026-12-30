@@ -42,18 +42,17 @@
   exit(2);
 }
 
-static bool _help(const char* topic) {
+static void _help(const char* topic) {
   if (strcmp(topic, "syntax") == 0) {
-    return printf("%s\n## The complete grammar of .nest files\n\n```nest\n%s```\n", (const char*)NEST_SYNTAX,
-                  (const char*)NEST_REFERENCE) >= 0;
+    printf("%s\n## The complete grammar of .nest files\n\n```nest\n%s```\n", (const char*)NEST_SYNTAX,
+           (const char*)NEST_REFERENCE);
+  } else if (strcmp(topic, "skill") == 0) {
+    fputs((const char*)NEST_SKILL, stdout);
+  } else if (strcmp(topic, "usage") == 0) {
+    fputs((const char*)NEST_USAGE, stdout);
+  } else {
+    _usage();
   }
-  if (strcmp(topic, "skill") == 0) {
-    return fputs((const char*)NEST_SKILL, stdout) >= 0;
-  }
-  if (strcmp(topic, "usage") == 0) {
-    return fputs((const char*)NEST_USAGE, stdout) >= 0;
-  }
-  _usage();
 }
 
 static bool _report(const char* path) {
@@ -289,7 +288,8 @@ int main(int argc, char** argv) {
   _setmode(_fileno(stderr), _O_BINARY);
 #endif
   if (argc == 3 && strcmp(argv[1], "h") == 0) {
-    return !_help(argv[2]);
+    _help(argv[2]);
+    return !_close_output(stdout, "-");
   }
   if (argc == 2 && strcmp(argv[1], "s") == 0) {
     return !server_run((const char*)NEST_REFERENCE);
@@ -329,14 +329,14 @@ int main(int argc, char** argv) {
     path = NULL;
   }
   if (strcmp(command, "l") == 0) {
-    return !_split_stdin(path, mode);
+    return !(_split_stdin(path, mode) && _close_output(stdout, "-"));
   }
   ParseState ps = {0};
   bool ok;
   if (strcmp(command, "v") == 0) {
     ok = _load(&ps, path);
   } else if (strcmp(command, "p") == 0) {
-    ok = _load(&ps, path) && _check_hooks(&ps, path) && _parse_stdin(&ps);
+    ok = _load(&ps, path) && _check_hooks(&ps, path) && _parse_stdin(&ps) && _close_output(stdout, "-");
   } else if (is_c) {
     ok = _check_prefix(prefix) && _load(&ps, path) && _write_header(&ps, prefix, output);
   } else if (is_w) {

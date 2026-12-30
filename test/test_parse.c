@@ -328,6 +328,14 @@ static void test_commas(void) {
           "4:41 c 0 = @a+\n");
 }
 
+// Used in one order, defined in the other one
+static void test_fragment_order(void) {
+  _expect("[[vpa]]\nmain = {\n  ID @a\n  WS @b\n}\n%define WS /w/\n%define ID /i/\n[[ll]]\nmain = @a @b\n",
+          "define 0 /(i)/\ndefine 1 /(w)/\n"
+          "2:1 main 3 2:8 //\n  3:3 /{0}/ @a\n  4:3 /{1}/ @b\n"
+          "9:1 main 3 = @a @b\n");
+}
+
 // --- Regexps: what they match ---
 
 // Size of the longest match in codepoints, -1 = none
@@ -658,6 +666,7 @@ int main(void) {
   printf("test_parse:\n");
   RUN(test_vpa);
   RUN(test_ll);
+  RUN(test_fragment_order);
   RUN(test_commas);
   RUN(test_regexps);
   RUN(test_errors);

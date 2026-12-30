@@ -230,6 +230,19 @@ static void test_changes(void) {
   _end(&s, answers);
 }
 
+// Behind the end of a line that ends with a lone \r, and of the last line, which has no line break
+static void test_line_ends(void) {
+  Session s = _new_session();
+  _open(&s, "u", 1, "a\rb", 3);
+  _change(&s, "u", 2,
+          CHANGE(RANGE(0, 0, 0, 99), "#") "," CHANGE(
+              RANGE(1, 0, 1, 99), "#\\n[[vpa]]\\nmain = {\\n  /a/ @a ^\\n  EOF .end\\n}\\n[[ll]]\\nmain = @a\\n"));
+  char* answers = _run(&s);
+  _expect_json(json_get(json_get(_next_message(&s), "params"), "version"), "1");
+  _expect_diagnostics(&s, "u", 2, "[" DIAGNOSTIC(RANGE(4, 9, 4, 9), 1, "unexpected '^'") "]");
+  _end(&s, answers);
+}
+
 // --- Random changes: the same diagnostics as opening the final text ---
 
 typedef struct {
@@ -385,6 +398,7 @@ static void test_requests(void) {
   json_add(&s.in, "content-type: x\r\nCONTENT-LENGTH:  %zu\r\n\r\n%s", strlen("{\"id\":3,\"method\":\"x/y\"}"),
            "{\"id\":3,\"method\":\"x/y\"}");
   _add(&s, SHUTDOWN);
+  _add(&s, "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\"}"); // dropped
   _add(&s, SHUTDOWN);
   _add(&s, EXIT);
   assert(_run_input(s.in, darray_size(s.in)) == 0 && !output[0]);
@@ -420,6 +434,7 @@ static void test_malformed(void) {
   EXPECT_MALFORMED("\r\n", "Content-Length");
   EXPECT_MALFORMED("Content-Length: 5\n\n[1,2]", "malformed header");
   EXPECT_MALFORMED("Content-Length: x\r\n\r\n", "malformed header");
+  EXPECT_MALFORMED("Content-Length: 5 x\r\n\r\n[1,2]", "malformed header");
   EXPECT_MALFORMED("Content-Length: -1\r\n\r\n", "Content-Length");
   EXPECT_MALFORMED("Content-Length: 99999999999\r\n\r\n", "Content-Length");
   EXPECT_MALFORMED("Content-Length: 2000000000\r\n\r\n{}", "end of input");
@@ -438,7 +453,9 @@ static void test_malformed(void) {
       {PARAMS("didClose", "{\"textDocument\":{\"uri\":\"v\"}}"), "not open"},
       {CHANGES("{}"), "no text"},
       {CHANGES("{\"range\":null,\"text\":\"\"}"), "malformed position"},
+      {CHANGES("{\"range\":{\"start\":{\"line\":0}},\"text\":\"\"}"), "malformed position"},
       {CHANGES(CHANGE(RANGE(-1, 0, 0, 0), "")), "malformed position"},
+      {CHANGES(CHANGE(RANGE(0, -1, 0, 0), "")), "malformed position"},
       {CHANGES("{\"text\":\"ab\"}," CHANGE(RANGE(0, 2, 0, 1), "")), "ends before its start"},
   };
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
@@ -453,6 +470,7 @@ static void test_malformed(void) {
   _add(&s, EXIT); // without shutdown
   assert(_run_input(s.in, darray_size(s.in)) == 1);
   darray_del(s.in);
+  assert(_sh(BUILD_DIR "/nest s < " DIR "/in >&-") == 1 && strstr(output, "stdout is closed"));
 }
 
 int main(void) {
@@ -461,6 +479,7 @@ int main(void) {
   RUN(test_diagnostics);
   RUN(test_positions);
   RUN(test_changes);
+  RUN(test_line_ends);
   RUN(test_random_changes);
   RUN(test_requests);
   RUN(test_malformed);

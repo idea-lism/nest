@@ -337,6 +337,19 @@ static void test_choices_of_other_branches(void) {
   _expect_output(RUN_CHOICES("c"), "main\n  @c\n");
 }
 
+// Scopes and rules may stand in any order.
+static void test_main_is_last(void) {
+  _write(DIR "/last.nest", "[[vpa]]\nlist = '(' .begin {\n  'a' @a\n  ')' .end\n}\n"
+                           "main = {\n  list\n  'b' @b\n  EOF .end\n}\n[[ll]]\nlist = @a*\nmain = @b list\n");
+  _write(DIR "/last.c", "#define LAST_IMPLEMENTATION\n#define LAST_MAIN\n#include \"last.h\"\n");
+#define LAST_TREE "main\n  @b\n  list\n    @a\n"
+  _expect_output("printf 'b(a)' | " DIR "/../nest p " DIR "/last.nest", LAST_TREE);
+  _expect_ok("cd " DIR " && ../nest c last.nest -p last && " CC "-std=c23 last.c -o last");
+  _expect_output("cd " DIR " && printf 'b(a)' > last.txt && ./last last.txt",
+                 "------\n@b \"b\"\n  @a \"a\"\n------\n" LAST_TREE);
+  _expect_error("printf '(a)' | " DIR "/../nest p " DIR "/last.nest", "1:1: [main]: syntax error at list\n");
+}
+
 // --- -o and - ---
 
 static void test_output(void) {
@@ -352,6 +365,9 @@ static void test_output(void) {
   _expect_error("cd " DIR " && ../nest c bad.nest -p my_words -o short.h", "bad.nest:3:10: ");
   _expect_ok("cd " DIR " && cmp my_words.h short.h"); // it was left alone
   _expect_error("cd " DIR " && ../nest c words.nest -p my_words -o none/x.h", "none/x.h: No such file");
+  _expect_error("cd " DIR " && ../nest c words.nest -p my_words -o - >&-", "-: "); // stdout is closed
+  _expect_error("cd " DIR " && printf ab | ../nest p words.nest >&-", "-: ");
+  _expect_error("cd " DIR " && printf a > a.txt && printf a | ../nest l a.txt >&-", "-: ");
   _expect_error("cd " DIR " && ../nest p - < words.nest", "usage:");
   _expect_error("cd " DIR " && ../nest v words.nest -o x", "usage:");
 }
@@ -372,6 +388,8 @@ static void test_wasm(void) {
   _expect_error("cd " DIR " && ../nest w words.nest -o words.wasm", "words.wasm: the output is a JS module");
   _expect_error("cd " DIR " && ../nest w words.nest -o mjs", "mjs: the output is a JS module");
   _expect_error("cd " DIR " && ../nest w words.nest -o none/x.mjs", "none/x.mjs: No such file");
+  _expect_error("cd " DIR " && ../nest w words.nest -o - >&-", "-: ");
+  _expect_error("cd " DIR " && mkdir -p dir.d.mts && ../nest w words.nest -o dir.mjs", "dir.d.mts: ");
   _expect_error("cd " DIR " && ../nest w words.nest", "usage:");
   _expect_error("cd " DIR " && ../nest w words.nest -o x -p words", "usage:");
 }
@@ -395,6 +413,7 @@ static void test_lex(void) {
   _expect_tokens("a", "-m i", "aA", "1 \"a\"\n1 \"A\"\n");
   _expect_tokens("[^a]b", "--mode=i", "cBAb", "1:3: token error\n1 \"cB\"\n");
   _expect_tokens(".", "", "\\303\\251", "1 \"\303\251\"\n");
+  _expect_tokens(".", "", "\\177", "1 \"\\x7f\"\n");
   _expect_error("echo b | " DIR "/../nest l " DIR "/defs.txt", "1:2: token error"); // the exit code
   _expect_tokens("a+\r\n\r\nb", "", "aab", "1 \"aa\"\n2 \"b\"\n");                  // CRLF
   _expect_tokens("a\r\n(", "", "a", DIR "/defs.txt:2:2: expected a character, class or group\n");
@@ -416,6 +435,7 @@ static void test_docs(void) {
   _expect_ok(DIR "/../nest h syntax | cmp - " DIR "/doc.md");
   _expect_ok(DIR "/../nest h skill | cmp - doc/skill.md");
   _expect_ok(DIR "/../nest h usage | cmp - doc/usage.md");
+  _expect_error(DIR "/../nest h skill >&-", "-: ");
   _expect_error(DIR "/../nest h", "usage:");
   // the grammar of the syntax works
   _expect_ok("awk '/^```nest$/ {n = 1; next} /^```/ {n = 0} n' doc/nest_syntax.md > " DIR "/doc.nest");
@@ -485,6 +505,7 @@ int main(void) {
   RUN(test_all_effects);
   RUN(test_warnings);
   RUN(test_choices_of_other_branches);
+  RUN(test_main_is_last);
   RUN(test_output);
   RUN(test_wasm);
   RUN(test_lex);
