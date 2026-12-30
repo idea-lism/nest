@@ -145,6 +145,7 @@ nest/
 │   ├── prove                 # checks proofs/, then their model against `nest p`. Needs Lean
 │   ├── bench                 # build + run every bench_* binary
 │   ├── amalgamate.rb         # pastes the runtime into one file, for the generated header
+│   ├── mini-wasm-ld.rb       # links the runtime for wasm, instead of LLVM's wasm-ld
 │   └── gen_str_header.rb     # a file as a C array, for `nest` itself
 │
 ├── proofs/                   # in Lean 4

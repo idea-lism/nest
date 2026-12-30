@@ -6,8 +6,8 @@
   - controls: `config.rb debug` and `config.rb release` generates different results
   - for download task, use Ruby's builtin open-uri to download
 - `nest` contains the runtime as a wasm module ([wasm](wasm.md)). `$CC`, a clang with target wasm64, compiles it, and
-  `wasm-ld`, next to that clang or in `PATH`, links it. That is part of LLVM's `lld`. No libc or SDK for wasm is needed.
-  - only for building `nest`: a released `nest` needs neither of them
+  `scripts/mini-wasm-ld.rb` links it: LLVM's `lld` is not needed. No libc or SDK for wasm is needed.
+  - only for building `nest`: a released `nest` doesn't need that clang
 
 Additional verifications:
 

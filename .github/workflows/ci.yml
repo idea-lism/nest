@@ -39,9 +39,9 @@ jobs:
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: "3.3"
-      - name: Install ninja, wasm-ld and a clang that knows wasm
+      - name: Install ninja and a clang that knows wasm
         run: |
-          brew install ninja lld llvm
+          brew install ninja llvm
           echo "CC=$(brew --prefix llvm)/bin/clang" >> "$GITHUB_ENV" # Apple's does since Xcode 27
       - name: Build and test
         run: scripts/test "$MODE"
@@ -76,7 +76,7 @@ jobs:
       - name: Install deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build clang-18 libclang-rt-18-dev lld-18
+          sudo apt-get install -y ninja-build clang-18 libclang-rt-18-dev
       - name: Build and test
         run: scripts/test "$MODE"
       - name: Test wasm

@@ -52,8 +52,8 @@ def amalgamate name, src:, include_dirs: [], static: false
 end
 
 # A module for wasm64, without libc: its headers can be in include_dirs. The same in all modes.
-def wasm name, srcs:, include_dirs: [], ldflags: "", exports:
-  $wasms << { output: name, srcs: srcs, include_dirs: include_dirs, ldflags: ldflags, exports: exports }
+def wasm name, srcs:, include_dirs: [], stack_size:, exports:
+  $wasms << { output: name, srcs: srcs, include_dirs: include_dirs, stack_size: stack_size, exports: exports }
 end
 
 def debug cflags:
@@ -86,7 +86,6 @@ end
 # --- Detect toolchain ---
 CC = ENV["CC"] || (RUBY_PLATFORM =~ /darwin/ ? "xcrun clang" : "clang")
 AR = ENV["AR"] || "ar"
-WASM_LD = `#{CC} --print-prog-name=wasm-ld`.strip # next to clang, or in PATH
 CLANG_FORMAT = RUBY_PLATFORM =~ /darwin/ ? "xcrun clang-format" : "clang-format"
 ALL_SRCS = (Dir.glob '{src,test}/**/*.{c,h}').join ' '
 
@@ -106,24 +105,12 @@ CFLAGS = "#{BASE_CFLAGS} #{INCLUDE_FLAGS} #{EXTRA_CFLAGS}".strip
 
 # --- Check toolchain ---
 def check_wasm_toolchain
-  mac = RUBY_PLATFORM =~ /darwin/
-  problems = []
-
   if not `#{CC} --print-targets`.include? "wasm64"
-    problems << <<~MSG
+    abort <<~MSG
       CC=#{CC} can't compile to wasm64: `#{CC} --print-targets` doesn't list it. Solutions:
-      #{mac ? "- update Xcode to 27 or later, or\n- brew install llvm, then CC=$(brew --prefix llvm)/bin/clang ruby config.rb #{MODE}" : "- set CC to a clang with target wasm64"}
+      #{RUBY_PLATFORM =~ /darwin/ ? "- update Xcode to 27 or later, or\n- brew install llvm, then CC=$(brew --prefix llvm)/bin/clang ruby config.rb #{MODE}" : "- set CC to a clang with target wasm64"}
     MSG
   end
-
-  if not system WASM_LD, "--version", out: File::NULL
-    problems << <<~MSG
-      No working wasm-ld next to #{CC} or in PATH. Solution:
-      - #{mac ? "brew install lld" : "install LLVM's lld, of the same version as clang"}
-    MSG
-  end
-
-  abort problems.join "\n" if problems.any?
 end
 
 check_wasm_toolchain if $wasms.any?
@@ -153,7 +140,7 @@ rule cc_wasm
   description = CC_WASM $in
 
 rule link_wasm
-  command = #{WASM_LD} -mwasm64 --no-entry --strip-all $ldflags $in -o $out
+  command = ruby scripts/mini-wasm-ld.rb $flags -o $out $in
   description = LINK_WASM $out
 
 rule ar
@@ -253,8 +240,8 @@ build format: format #{ALL_SRCS}
       f.puts "  cflags = #{wasm[:include_dirs].map { |d| "-isystem #{d}" }.join(' ')}"
       obj
     end
-    f.puts "build #{wasm[:output]}: link_wasm #{objs.join(' ')}"
-    f.puts "  ldflags = #{[wasm[:ldflags], *wasm[:exports].map { |name| "--export=#{name}" }].join(' ')}"
+    f.puts "build #{wasm[:output]}: link_wasm #{objs.join(' ')} | scripts/mini-wasm-ld.rb"
+    f.puts "  flags = #{["--stack-size=#{wasm[:stack_size]}", *wasm[:exports].map { |name| "--export=#{name}" }].join(' ')}"
     f.puts ""
   end
 

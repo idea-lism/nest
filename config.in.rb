@@ -24,7 +24,7 @@ amalgamate "build/nest_runtime.c",
 wasm "build/nest_wasm_runtime.wasm",
   srcs: %w[src/wasm/runtime.c src/wasm/libc.c src/ustr.c src/darray.c src/tree.c src/ll_parser.c],
   include_dirs: %w[src/wasm/include],
-  ldflags: "--stack-first -z stack-size=#{1 << 20}",
+  stack_size: 1 << 20,
   exports: %w[
     lex_next lex_accept lex_holds lex_retreat lex_try lex_feed lex_begin lex_end lex_fail lex_hook lex_undeclared
     ll_push ll_enter ll_open ll_choose ll_drop
