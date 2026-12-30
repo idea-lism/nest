@@ -86,7 +86,7 @@ end
 # --- Detect toolchain ---
 CC = ENV["CC"] || (RUBY_PLATFORM =~ /darwin/ ? "xcrun clang" : "clang")
 AR = ENV["AR"] || "ar"
-WASM_LD = ENV["WASM_LD"] || "wasm-ld"
+WASM_LD = `#{CC} --print-prog-name=wasm-ld`.strip # next to clang, or in PATH
 CLANG_FORMAT = RUBY_PLATFORM =~ /darwin/ ? "xcrun clang-format" : "clang-format"
 ALL_SRCS = (Dir.glob '{src,test}/**/*.{c,h}').join ' '
 
@@ -103,6 +103,30 @@ require_relative "config.in.rb"
 EXTRA_CFLAGS = $mode_cflags.fetch(MODE) { abort "unknown mode #{MODE}, use one of: #{$mode_cflags.keys.join(' ')}" }
 INCLUDE_FLAGS = $system_includes.map { |dir| "-isystem #{dir}" }.join(' ')
 CFLAGS = "#{BASE_CFLAGS} #{INCLUDE_FLAGS} #{EXTRA_CFLAGS}".strip
+
+# --- Check toolchain ---
+def check_wasm_toolchain
+  mac = RUBY_PLATFORM =~ /darwin/
+  problems = []
+
+  if not `#{CC} --print-targets`.include? "wasm64"
+    problems << <<~MSG
+      CC=#{CC} can't compile to wasm64: `#{CC} --print-targets` doesn't list it. Solutions:
+      #{mac ? "- update Xcode to 27 or later, or\n- brew install llvm, then CC=$(brew --prefix llvm)/bin/clang ruby config.rb #{MODE}" : "- set CC to a clang with target wasm64"}
+    MSG
+  end
+
+  if not system WASM_LD, "--version", out: File::NULL
+    problems << <<~MSG
+      No working wasm-ld next to #{CC} or in PATH. Solution:
+      - #{mac ? "brew install lld" : "install LLVM's lld, of the same version as clang"}
+    MSG
+  end
+
+  abort problems.join "\n" if problems.any?
+end
+
+check_wasm_toolchain if $wasms.any?
 
 link_flags = EXTRA_CFLAGS.split.grep(/^-f/).join(' ') # sanitizers and coverage need a runtime
 

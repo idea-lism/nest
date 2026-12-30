@@ -10,7 +10,6 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       CC: clang-18
-      WASM_LD: wasm-ld-18
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
