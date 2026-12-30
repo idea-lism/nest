@@ -14,6 +14,7 @@ typedef struct {
 typedef struct {
   MIR_context_t ctx;
   Bitset* literals;
+  LlTable* table;
   MIR_item_t func;
   MIR_op_t parser;
   MIR_op_t symbol;
@@ -36,6 +37,16 @@ static Callee _callee(MIR_context_t ctx, const char* name, const char* proto_nam
   return (Callee){MIR_new_proto_arr(ctx, proto_name, ret_size, &ret, arg_size, args), MIR_new_import(ctx, name)};
 }
 
+// Where a node of the row ends
+static int32_t _leave(Gen* g, LlRow* row) {
+  for (size_t scope_id = 1; scope_id < darray_size(g->table->scope_rows); scope_id++) {
+    if (g->table->scope_rows[scope_id] == -row->rule_id) {
+      return LL_LEAVE;
+    }
+  }
+  return LL_LEAVE | row->rule_id;
+}
+
 static void _production(Gen* g, LlRow* row, LlProduction* production, bool is_scope) {
   MIR_context_t ctx = g->ctx;
   if (production->choice) {
@@ -55,7 +66,7 @@ static void _production(Gen* g, LlRow* row, LlProduction* production, bool is_sc
                             MIR_new_reg_op(ctx, g->symbols), g->parser, _int(g, (int64_t)(symbol_size + leave_size))));
   }
   for (size_t i = 0; i < symbol_size + leave_size; i++) {
-    int32_t symbol = LL_LEAVE;
+    int32_t symbol = _leave(g, row);
     if (i >= leave_size) {
       size_t at = symbol_size + leave_size - 1 - i;
       symbol = production->symbols[at];
@@ -121,6 +132,7 @@ MIR_item_t ll_gen(MIR_context_t ctx, LlTable* table, Bitset* literals) {
   Gen g = {
       .ctx = ctx,
       .literals = literals,
+      .table = table,
       .push = _callee(ctx, "ll_push", "p_ll_push", 1, 2),
       .enter = _callee(ctx, "ll_enter", "p_ll_enter", 0, 2),
       .open = _callee(ctx, "ll_open", "p_ll_open", 0, 2),

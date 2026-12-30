@@ -28,7 +28,10 @@ typedef enum {
 typedef struct {
   TreeErrorKind kind;
   int32_t scope_id;
-  int32_t term_id; // TREE_REJECTED: 0 = the scope ended too early
+  int32_t scope_start; // of its leader. A scope without a rule has no piece, its errors are in the one around it
+  int32_t term_id;     // TREE_REJECTED: 0 = the scope ended too early
+  int32_t rule_id;     // TREE_REJECTED: the innermost rule that is not complete, 0 = the one of the scope
+  int32_t expected;    // TREE_REJECTED: LlSymbol of a token, scope or rule, 0 = none
   Span span;
 } TreeError;
 typedef TreeError* TreeErrors;

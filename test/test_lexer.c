@@ -198,7 +198,8 @@ static void _print_errors(Text* t, Tree* tree, uint32_t version) {
   TreeErrors errors = tree_errors(tree, version);
   for (size_t i = 0; i < darray_size(errors); i++) {
     TreeError e = errors[i];
-    _print(t, "error %d %d %d[%d,%d] ", e.kind, e.scope_id, e.term_id, e.span.start, e.span.end);
+    _print(t, "error %d %d@%d %d %d %d[%d,%d] ", e.kind, e.scope_id, e.scope_start, e.term_id, e.rule_id, e.expected,
+           e.span.start, e.span.end);
   }
   darray_del(errors);
 }

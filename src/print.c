@@ -1,6 +1,7 @@
 // specs/example_test.md, specs/tree.md
 #include "print.h"
 #include "darray.h"
+#include "json.h"
 #include "ll_intern.h"
 #include "ustr.h"
 
@@ -31,41 +32,75 @@ static void _print_term(ParseState* ps, int32_t term_id, FILE* out) {
 
 // --- Errors ---
 
-static void _print_position(const char* text, int32_t cp_index, FILE* out) {
-  int32_t line = 1;
-  int32_t col = 1;
+typedef struct {
+  int32_t line;
+  int32_t col;
+} Position;
+
+static Position _position(const char* text, int32_t cp_index) {
+  Position p = {1, 1};
   UstrIter it;
   ustr_iter_init(&it, text, 0);
   while (it.cp_index < cp_index) {
     bool is_line_break = ustr_iter_next(&it) == '\n';
-    line += is_line_break;
-    col = is_line_break ? 1 : col + 1;
+    p.line += is_line_break;
+    p.col = is_line_break ? 1 : p.col + 1;
   }
-  fprintf(out, "%d:%d: ", line, col);
+  return p;
 }
 
-int32_t error_message(char* message, size_t size, ParseState* ps, TreeError error) {
+// As in the grammar
+static void _add_symbol(char** out, ParseState* ps, LlSymbol symbol) {
+  if (symbol < 0) {
+    json_add(out, "%s", ps->ll_rules[-symbol - 1].name);
+  } else if (bitset_contains(ps->literals, (uint32_t)symbol)) {
+    json_add(out, "\"%s\"", _term_name(ps, symbol) + strlen("lit."));
+  } else {
+    json_add(out, "%s%s", _is_token(ps, symbol) ? "@" : "", _term_name(ps, symbol));
+  }
+}
+
+static void _add_rejected(char** out, ParseState* ps, TreeError error) {
+  json_add(out, "[%s", _scope_name(ps, error.scope_id));
+  if (error.rule_id) {
+    json_add(out, " > %s", ps->ll_rules[error.rule_id - 1].name);
+  }
+  json_add(out, error.term_id ? "]: syntax error at " : "]: ends too early");
+  if (error.term_id) {
+    _add_symbol(out, ps, error.term_id);
+  }
+  if (error.expected) {
+    json_add(out, ", expected ");
+    _add_symbol(out, ps, error.expected);
+  }
+}
+
+char* error_message(ParseState* ps, TreeError error, const char* text) {
+  char* message = darray_new(sizeof(char), 0);
   if (error.kind == TREE_SKIPPED) {
-    return snprintf(message, size, "token error");
+    json_add(&message, "token error");
+    return message;
   }
   const char* scope = _scope_name(ps, error.scope_id);
   if (error.kind == TREE_UNCLOSED) {
-    return snprintf(message, size, "unclosed %s", scope);
+    json_add(&message, "unclosed %s", scope);
+  } else {
+    _add_rejected(&message, ps, error);
   }
-  if (!error.term_id) {
-    return snprintf(message, size, "[%s]: ends too early", scope);
+  if (strcmp(scope, "main") != 0) {
+    Position p = _position(text, error.scope_start);
+    json_add(&message, error.kind == TREE_UNCLOSED ? " (" : " (%s ", scope);
+    json_add(&message, "opened at %d:%d)", p.line, p.col);
   }
-  return snprintf(message, size, "[%s]: syntax error at %s%s", scope, _is_token(ps, error.term_id) ? "@" : "",
-                  _term_name(ps, error.term_id));
+  return message;
 }
 
 void print_errors(ParseState* ps, TreeErrors errors, const char* text, FILE* out) {
   for (size_t i = 0; i < darray_size(errors); i++) {
-    int32_t size = error_message(NULL, 0, ps, errors[i]);
-    char* message = darray_new(sizeof(char), (size_t)size + 1);
-    error_message(message, (size_t)size + 1, ps, errors[i]);
-    _print_position(text, errors[i].span.start, out);
-    print_escaped(message, size, out);
+    Position p = _position(text, errors[i].span.start);
+    fprintf(out, "%d:%d: ", p.line, p.col);
+    char* message = error_message(ps, errors[i], text);
+    print_escaped(message, (int32_t)darray_size(message), out);
     fputc('\n', out);
     darray_del(message);
   }

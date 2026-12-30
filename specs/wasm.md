@@ -90,12 +90,14 @@ with `$`, so it can't collide with one.
 ### Errors and terms
 
 ```js
-{ kind, scope, term, start, end, message } // an error
+{ kind, scope, scopeStart, term, rule, expected, start, end, message } // an error
 { name, isScope, isIgnored, start, end }   // a term
 ```
 
 - `kind` is `"rejected"`, `"skipped"` or `"unclosed"`. `scope` and `term` are names. `term` is `null` if the scope ended too
-  early, or if the kind has none. Messages are those of `nest p`, without a position.
+  early, or if the kind has none. Messages are those of `nest p`, without positions.
+- `rule` and `expected` are names, or `null`, as in the C header ([tree](tree.md)). `scopeStart` is where the scope was
+  opened.
 - Terms are sorted by start, a scope before what is inside. Ignored tokens are among them.
 - A scope reaches from its leader to its end, or to the end of the text if it is not closed. `main` is left out.
 

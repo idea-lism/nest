@@ -68,7 +68,8 @@ static bool _compile(const char* src, Compiled* c) {
   MIR_load_external(c->ctx, "ll_choose", (void*)ll_choose);
   MIR_load_external(c->ctx, "ll_drop", (void*)ll_drop);
   MIR_link(c->ctx, MIR_set_gen_interface, NULL);
-  c->code = (LlCode){.expand = (void (*)(int64_t, int64_t, int64_t))expand->addr, .term_size = TERM_SIZE};
+  c->code = (LlCode){.expand = (void (*)(int64_t, int64_t, int64_t))expand->addr,
+                     .rule_size = (int32_t)darray_size(c->rules)};
   ll_table_del(table);
   return true;
 }

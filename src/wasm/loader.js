@@ -299,19 +299,28 @@ function readString(memory, address) {
 
 // --- The parser ---
 
-function errorMessage(kind, scopeId, termId) {
-  // control characters as in `nest p`
-  const name = (id) => TERMS[id].replace(/[\0-\x1f\x7f]/g, (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}`);
+// Of a token or scope: > 0, or of a rule: < 0. null if it is 0.
+const symbolName = (symbol) => (symbol < 0 ? RULES[-symbol - 1].name : TERMS[symbol]);
+
+// As in the grammar, but control characters as in `nest p`
+function showSymbol(symbol) {
+  const name = symbolName(symbol).replace(/[\0-\x1f\x7f]/g, (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}`);
+  if (symbol < 0 || symbol > TOKENS.length) {
+    return name;
+  }
+  return name.startsWith("lit.") ? `"${name.slice(4)}"` : `@${name}`;
+}
+
+function errorMessage(kind, scope, term, rule, expected) {
   if (kind === "skipped") {
     return "token error";
   }
   if (kind === "unclosed") {
-    return `unclosed ${name(scopeId)}`;
+    return `unclosed ${scope}`;
   }
-  if (!termId) {
-    return `[${name(scopeId)}]: ends too early`;
-  }
-  return `[${name(scopeId)}]: syntax error at ${termId > TOKENS.length ? "" : "@"}${name(termId)}`;
+  const place = rule ? `${scope} > ${rule}` : scope;
+  const problem = term ? `syntax error at ${showSymbol(term)}` : "ends too early";
+  return `[${place}]: ${problem}${expected ? `, expected ${showSymbol(expected)}` : ""}`;
 }
 
 export async function open({ hooks = {}, save, load } = {}) {
@@ -339,7 +348,7 @@ export async function open({ hooks = {}, save, load } = {}) {
     },
   });
   const { memory } = runtime;
-  const treeAt = Number(runtime.init(TOKENS.length, TERMS.indexOf("main", TOKENS.length + 1)));
+  const treeAt = Number(runtime.init(TOKENS.length, TERMS.indexOf("main", TOKENS.length + 1), RULES.length));
   IGNORED.forEach((id) => runtime.ignore(id));
 
   function treeBytes() {
@@ -349,18 +358,22 @@ export async function open({ hooks = {}, save, load } = {}) {
 
   function readErrors(at, size) {
     const errors = [];
-    const numbers = new Int32Array(memory.buffer, at, size * 5);
-    for (let i = 0; i < numbers.length; i += 5) {
-      const kind = ERROR_KINDS[numbers[i]];
-      const scopeId = numbers[i + 1];
-      const termId = numbers[i + 2];
+    const numbers = new Int32Array(memory.buffer, at, size * 8); // TreeError of src/tree.h
+    for (let i = 0; i < numbers.length; i += 8) {
+      const [kindId, scopeId, scopeStart, term, ruleId, expected, start, end] = numbers.subarray(i, i + 8);
+      const kind = ERROR_KINDS[kindId];
+      const scope = TERMS[scopeId];
+      const rule = symbolName(-ruleId);
       errors.push({
         kind,
-        scope: TERMS[scopeId],
-        term: TERMS[termId],
-        start: source.toUnits(numbers[i + 3]),
-        end: source.toUnits(numbers[i + 4]),
-        message: errorMessage(kind, scopeId, termId),
+        scope,
+        scopeStart: source.toUnits(scopeStart),
+        term: symbolName(term),
+        rule,
+        expected: symbolName(expected),
+        start: source.toUnits(start),
+        end: source.toUnits(end),
+        message: errorMessage(kind, scope, term, rule, expected),
       });
     }
     return errors;

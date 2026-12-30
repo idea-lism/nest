@@ -1,4 +1,4 @@
-1:4: [main]: ends too early
+1:4: [main > assign_stmt]: ends too early, expected @semi
 ------
 @ident "x"
 @assign "="

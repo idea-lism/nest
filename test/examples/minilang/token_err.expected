@@ -1,5 +1,5 @@
 1:9: token error
-1:10: [main]: syntax error at @semi
+1:10: [main > let_decl]: syntax error at @semi, expected expr
 ------
 @lit.let "let"
 @ident "x"

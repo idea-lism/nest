@@ -1,4 +1,4 @@
-1:5: [main]: ends too early
+1:5: [main > array]: ends too early, expected @rbracket
 ------
 @lbracket "["
 @number "1"

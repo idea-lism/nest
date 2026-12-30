@@ -44,7 +44,7 @@ Jit jit_new(ParseState* ps, uint32_t (*hook)(void* user, int32_t hook_id, Span s
       .ll =
           {
               .expand = (void (*)(int64_t, int64_t, int64_t))m.expand->addr,
-              .term_size = (int32_t)(symtab_count(&ps->vpa.tokens) + darray_size(ps->vpa.scopes)) + 1,
+              .rule_size = (int32_t)darray_size(ps->ll_rules),
           },
   };
 }

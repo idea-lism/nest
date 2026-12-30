@@ -30,9 +30,19 @@ Three sections separated by a line containing exactly `------`.
 
 1. **errors** — in source order (may be empty, separator still required):
    - `<line>:<col>: token error`
-   - `<line>:<col>: [<scope>]: syntax error at <token or scope>`
-   - `<line>:<col>: [<scope>]: ends too early`
-   - `<line>:<col>: unclosed <scope>`
+   - `<line>:<col>: [<scope> > <rule>]: syntax error at <term>, expected <term or rule> (<scope> opened at <line>:<col>)`
+   - `<line>:<col>: [<scope> > <rule>]: ends too early, expected <term or rule> (<scope> opened at <line>:<col>)`
+   - `<line>:<col>: unclosed <scope> (opened at <line>:<col>)`
+
+   Left out: ` > <rule>` if it is the rule of the scope, `, expected ...` if there is none ([ll](ll.md)), and
+   `(... opened at ...)` for `main`. Terms are `@name` for a token, `";"` for a literal, `name` for a scope.
+
+   ```
+   3:9: [block > stmt]: syntax error at @number, expected ";" (block opened at 1:12)
+   1:9: [main > let_decl]: syntax error at @semi, expected expr
+   1:4: [main > assign_stmt]: ends too early, expected @semi
+   1:11: unclosed block (opened at 1:6)
+   ```
 2. **Token list** — one token per line, indented by VPA scope depth.
    Each line: `<indent><token_name> "<matched text>"`. It goes on after an error.
 3. **Parse tree** — tree defined by parsing rules, indented by nesting depth.

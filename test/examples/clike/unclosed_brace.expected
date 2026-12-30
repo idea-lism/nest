@@ -1,4 +1,4 @@
-1:11: unclosed block
+1:11: unclosed block (opened at 1:6)
 ------
 @lit.if "if"
 @lparen "("

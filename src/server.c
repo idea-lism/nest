@@ -281,9 +281,10 @@ static void _add_errors(char** out, Server* s, Document* d, const char* error) {
     if (start.line != first.line) {
       Position end = start;
       _move_to(&end, errors[i].span.end);
-      char message[256]; // names of bootstrap.nest are short
-      error_message(message, sizeof(message), &s->grammar, errors[i]);
+      char* message = error_message(&s->grammar, errors[i], d->text);
+      darray_push(message, '\0');
       _add_diagnostic(out, start, end, SEVERITY_ERROR, message);
+      darray_del(message);
     }
   }
   darray_del(errors);

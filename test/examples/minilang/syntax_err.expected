@@ -1,4 +1,4 @@
-1:9: [main]: syntax error at @semi
+1:9: [main > let_decl]: syntax error at @semi, expected expr
 ------
 @lit.let "let"
 @ident "x"

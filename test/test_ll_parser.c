@@ -189,24 +189,143 @@ static void test_stack_size(void) {
   _del_compiled(&c);
 }
 
-static bool _is_expected(LlParser* p, int32_t term_id) {
-  int32_t* expected = ll_expected(p);
-  bool found = false;
-  for (size_t i = 0; i < darray_size(expected); i++) {
-    found |= expected[i] == term_id;
+// --- What was expected, and in which rule: a recursive descent parser straight from the rules ---
+
+typedef struct {
+  LlRules rules;
+  const int32_t* input; // ends with 0
+  int32_t at;
+  int32_t rule_id;  // of the error, 0 = the one of the scope
+  int32_t expected; // LlSymbol, 0 = none
+} Reference;
+
+static bool _is_nullable(LlRules rules, LlUnits units);
+
+static bool _is_nullable_symbol(LlRules rules, LlSymbol symbol) {
+  return symbol < 0 && _is_nullable(rules, rules[-symbol - 1].units);
+}
+
+static bool _is_nullable_unit(LlRules rules, LlUnit* unit) {
+  bool found = unit->multiplier == LL_MAYBE || unit->multiplier == LL_STAR ||
+               (unit->symbol && _is_nullable_symbol(rules, unit->symbol));
+  for (size_t i = 0; i < darray_size(unit->branches); i++) {
+    found |= _is_nullable(rules, unit->branches[i].units);
   }
-  darray_del(expected);
   return found;
 }
 
-// All short inputs of main: accepted when PEG matches them, and ll_expected knows which terms get rejected.
-static void test_accepts_and_expected(void) {
+static bool _is_nullable(LlRules rules, LlUnits units) {
+  for (size_t i = 0; i < darray_size(units); i++) {
+    if (!_is_nullable_unit(rules, &units[i])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Can the term come first? There is no left recursion, so this ends.
+static bool _can_begin(LlRules rules, LlUnits units, int32_t term_id);
+
+static bool _can_begin_symbol(LlRules rules, LlSymbol symbol, int32_t term_id) {
+  return symbol < 0 ? _can_begin(rules, rules[-symbol - 1].units, term_id) : symbol == term_id;
+}
+
+static bool _can_begin_round(LlRules rules, LlUnit* unit, int32_t term_id) {
+  if (!unit->separator) {
+    return _can_begin_symbol(rules, unit->symbol, term_id);
+  }
+  return _can_begin_symbol(rules, unit->separator, term_id) ||
+         (_is_nullable_symbol(rules, unit->separator) && _can_begin_symbol(rules, unit->symbol, term_id));
+}
+
+static bool _can_begin_unit(LlRules rules, LlUnit* unit, int32_t term_id) {
+  bool found = unit->symbol && _can_begin_symbol(rules, unit->symbol, term_id);
+  if (unit->separator && _is_nullable_symbol(rules, unit->symbol)) {
+    found |= _can_begin_round(rules, unit, term_id);
+  }
+  for (size_t i = 0; i < darray_size(unit->branches); i++) {
+    found |= _can_begin(rules, unit->branches[i].units, term_id);
+  }
+  return found;
+}
+
+static bool _can_begin(LlRules rules, LlUnits units, int32_t term_id) {
+  for (size_t i = 0; i < darray_size(units); i++) {
+    if (_can_begin_unit(rules, &units[i], term_id)) {
+      return true;
+    }
+    if (!_is_nullable_unit(rules, &units[i])) {
+      return false;
+    }
+  }
+  return false;
+}
+
+static bool _refer_units(Reference* r, LlUnits units, int32_t rule_id);
+
+static bool _refer_symbol(Reference* r, LlSymbol symbol, int32_t rule_id) {
+  int32_t term_id = r->input[r->at];
+  if (_can_begin_symbol(r->rules, symbol, term_id)) {
+    r->at += symbol > 0;
+    return symbol > 0 || _refer_units(r, r->rules[-symbol - 1].units, -symbol);
+  }
+  if (_is_nullable_symbol(r->rules, symbol)) {
+    return true;
+  }
+  r->rule_id = rule_id;
+  r->expected = symbol;
+  return false;
+}
+
+// False on an error
+static bool _refer_units(Reference* r, LlUnits units, int32_t rule_id) {
+  for (size_t i = 0; i < darray_size(units); i++) {
+    LlUnit* unit = &units[i];
+    if (unit->multiplier == LL_ONCE && unit->symbol) {
+      if (!_refer_symbol(r, unit->symbol, rule_id)) {
+        return false;
+      }
+      continue;
+    }
+    if (!_can_begin_unit(r->rules, unit, r->input[r->at])) {
+      if (_is_nullable_unit(r->rules, unit)) {
+        continue;
+      }
+      r->rule_id = rule_id; // a group or a repetition: nothing with a name
+      return false;
+    }
+    for (size_t j = 0; j < darray_size(unit->branches); j++) {
+      if (_can_begin(r->rules, unit->branches[j].units, r->input[r->at])) {
+        if (!_refer_units(r, unit->branches[j].units, rule_id)) {
+          return false;
+        }
+        break;
+      }
+    }
+    if (unit->symbol && !_refer_symbol(r, unit->symbol, rule_id)) {
+      return false;
+    }
+    bool is_repetition = unit->multiplier == LL_STAR || unit->multiplier == LL_PLUS;
+    while (is_repetition && _can_begin_round(r->rules, unit, r->input[r->at])) {
+      if ((unit->separator && !_refer_symbol(r, unit->separator, rule_id)) ||
+          !_refer_symbol(r, unit->symbol, rule_id)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+// All short inputs of main: accepted when PEG matches them, else rejected at the term where the reference fails.
+static void test_all_short_inputs(void) {
   const int32_t scope_id = 27 + 'S' - 'A';
   const int32_t main_scope_id = 27 + 'M' - 'A';
   const int32_t terms[] = {0, 1, 2, 3, 4, 5, scope_id};
   uint32_t seed = 7;
   int32_t accepted = 0;
   int32_t matched = 0;
+  int32_t in_rule = 0;
+  int32_t expected_rule = 0;
   for (int32_t round = 0; round < 1500; round++) {
     char src[512];
     _random_grammar(&seed, src);
@@ -221,72 +340,89 @@ static void test_accepts_and_expected(void) {
         continue; // something after the end
       }
       Run r = _start(&c.code);
-      ll_begin(r.parser, main_scope_id, (Span){0, 0});
-      bool failed = false;
+      ll_begin(r.parser, main_scope_id, (Span){10, 11});
       int32_t input_size = 0;
-      for (; input[input_size] && !failed; input_size++) {
-        int32_t term_id = input[input_size];
-        bool is_expected = _is_expected(r.parser, term_id);
-        if (term_id == scope_id) {
-          ll_begin(r.parser, term_id, (Span){0, 0});
-          ll_end(r.parser, (Span){0, 0});
+      for (; input[input_size]; input_size++) {
+        Span span = {20 + input_size, 20 + input_size};
+        if (input[input_size] == scope_id) {
+          ll_begin(r.parser, scope_id, span);
+          ll_end(r.parser, span);
         } else {
-          ll_feed(r.parser, term_id, (Span){0, 0});
+          ll_feed(r.parser, input[input_size], span);
         }
-        failed = r.parser->scopes[0].has_failed;
-        assert(failed != is_expected);
-        assert(!failed || !_is_expected(r.parser, term_id)); // same answer after the error
       }
-      if (!failed) {
-        bool can_end = _is_expected(r.parser, 0);
-        assert(can_end == (_peg_units(c.rules, c.rules[0].units, input, 0) == input_size));
-        ll_end(r.parser, (Span){0, 0});
-        _finish(&r);
-        bool has_main_error = false;
-        for (size_t i = 0; i < darray_size(r.errors); i++) {
-          has_main_error |= r.errors[i].scope_id == main_scope_id;
-        }
-        assert(can_end != has_main_error);
-        matched += can_end;
+      ll_end(r.parser, (Span){20 + input_size, 20 + input_size});
+      _finish(&r);
+      TreeError* error = NULL; // of main
+      for (size_t i = 0; i < darray_size(r.errors); i++) {
+        error = r.errors[i].scope_id == main_scope_id ? &r.errors[i] : error;
       }
+
+      assert(!error == (_peg_units(c.rules, c.rules[0].units, input, 0) == input_size));
+      Reference ref = {.rules = c.rules, .input = input};
+      bool ok = _refer_units(&ref, c.rules[0].units, 0) && !input[ref.at];
+      assert(ok == !error);
+      if (error && (error->term_id != input[ref.at] || error->span.start != 20 + ref.at || error->scope_start != 10 ||
+                    error->rule_id != ref.rule_id || error->expected != ref.expected)) {
+        printf("\n%s on %d %d %d: at %d in %d expected %d, actual: at %d in %d expected %d\n", src, input[0], input[1],
+               input[2], ref.at, ref.rule_id, ref.expected, error->span.start - 20, error->rule_id, error->expected);
+        exit(1);
+      }
+      matched += ok;
+      in_rule += ref.rule_id > 0;
+      expected_rule += ref.expected < 0;
       _stop(&r);
     }
     _del_compiled(&c);
   }
-  printf("(%d grammars, %d matches) ", accepted, matched);
-  assert(accepted > 200 && matched > 150);
+  printf("(%d grammars, %d matches, %d errors in rules, %d rules expected) ", accepted, matched, in_rule,
+         expected_rule);
+  assert(accepted > 200 && matched > 150 && in_rule > 1000 && expected_rule > 1000);
 }
 
+// `expected`: "<rule or - for the one of the scope><token, scope or rule, - for none>"
 static void _expect_expected(const char* src, const char* input, const char* expected) {
   Compiled c;
   assert(_compile(src, &c));
-  Run r = _start(&c.code);
-  ll_begin(r.parser, 27 + 'M' - 'A', (Span){0, 0});
-  for (const char* p = input; *p; p++) {
-    ll_feed(r.parser, *p - 'a' + 1, (Span){0, 0});
+  Run r = _run(&c, input);
+  assert(darray_size(r.errors) == 1);
+  TreeError e = r.errors[0];
+  char rule = e.rule_id ? *c.rules[e.rule_id - 1].name : '-';
+  char symbol = e.expected < 0    ? *c.rules[-e.expected - 1].name
+                : e.expected > 26 ? (char)('A' + e.expected - 27)
+                : e.expected      ? (char)('a' + e.expected - 1)
+                                  : '-';
+  if (rule != expected[0] || symbol != expected[1]) {
+    printf("\n%s on %s: expected %s, actual %c%c\n", src, input, expected, rule, symbol);
+    exit(1);
   }
-  int32_t* terms = ll_expected(r.parser);
-  assert(darray_size(terms) == strlen(expected));
-  for (size_t i = 0; expected[i]; i++) {
-    assert(terms[i] == (expected[i] == '.' ? 0 : expected[i] - 'a' + 1));
-  }
-  darray_del(terms);
   _stop(&r);
   _del_compiled(&c);
 }
 
 static void test_expected(void) {
-  _expect_expected("M!=[a|b|]c", "", "abc");
-  _expect_expected("M!=a+<b>", "a", ".b");
-  _expect_expected("M!=A?c;A=ab?d*", "a", "bcd");
-  _expect_expected("M!=A?c;A=ab?d*", "ax", "bcd"); // what could have come instead of the rejected term
+#define ASSIGN "M!=A+;A=aeEd;E=T+<b>;T=F+<c>;F=[a|hEi]" // `=` is e, `;` is d, `+` is b, `*` is c, `(` `)` are h i
+  _expect_expected(ASSIGN, "aeaa", "Ad");               // an operator would fit too, but the assignment waits for `;`
+  _expect_expected(ASSIGN, "aea", "Ad");                // the same at the end
+  _expect_expected(ASSIGN, "aed", "AE");                // a rule, not the terms it can begin with
+  _expect_expected(ASSIGN, "aeabd", "ET");              // behind an operator
+  _expect_expected(ASSIGN, "aehad", "Fi");
+  _expect_expected(ASSIGN, "", "--"); // a repetition has no name
+  _expect_expected(ASSIGN, "b", "--");
+  _expect_expected("M!=a", "aa", "--"); // nothing more
+  _expect_expected("M!=a?B*;B=bc", "abb", "Bc");
+  _expect_expected("M!=a+b", "ac", "-b");    // in a repetition of the scope's own rule
+  _expect_expected("M!=a[b|c]", "aa", "--"); // a group has no name either
+  _expect_expected("M!=aS;S!=b?", "aa", "-S");
+  _expect_expected("M!=aS;S!=A;A=d", "aSa.", "-A"); // of the scope S. d is a literal
+  _expect_expected("M!=aS;S!=A;A=ad", "aSaa.", "Ad");
 }
 
 // --- The same module as C ---
 
 static const char* GENERATED_MAIN = //
     "int main(void) {\n"
-    "  LlCode code = {ll_expand, 53};\n"
+    "  LlCode code = {ll_expand, 3};\n"
     "  Tree* tree = tree_new();\n"
     "  LlParser* p = ll_new(&code, tree);\n"
     "  for (int i = 0; i < (int)(sizeof(events) / sizeof(events[0])); i++) {\n"
@@ -358,7 +494,7 @@ int main(void) {
   RUN(test_versions);
   RUN(test_failed_piece_size);
   RUN(test_stack_size);
-  RUN(test_accepts_and_expected);
+  RUN(test_all_short_inputs);
   RUN(test_expected);
   RUN(test_write_c);
   printf("all ok\n");

@@ -1,4 +1,4 @@
-1:1: [main]: syntax error at @plus
+1:1: [main]: syntax error at @plus, expected expr
 ------
 @plus "+"
 ------

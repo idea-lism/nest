@@ -171,8 +171,9 @@ static void test_diagnostics(void) {
   // 3 errors in 3 lines, one of them only the first check finds
   _expect("[[vpa]]\nmain = {\n  /a/ @a ^\n  /b/ @b ^\n  EOF .end\n}\n[[ll]]\nmain = @a @b >\n",
           "[" DIAGNOSTIC(RANGE(2, 9, 2, 9), 1, "unexpected '^'") "," DIAGNOSTIC(
-              RANGE(3, 9, 3, 10), 1, "token error") "," DIAGNOSTIC(RANGE(7, 13, 7, 14), 1,
-                                                                   "[ll]: syntax error at @lit.>") "]");
+              RANGE(3, 9, 3, 10), 1,
+              "token error") "," DIAGNOSTIC(RANGE(7, 13, 7, 14), 1,
+                                            "[ll]: syntax error at \\\">\\\" (ll opened at 7:1)") "]");
   // post_process, where the generated parser finds nothing
   _expect(GRAMMAR("/a/ @a", "@a x"), "[" DIAGNOSTIC(RANGE(6, 10, 6, 10), 1, "undefined rule x") "]");
   _expect("[[vpa]]\nmain = {\n  /a/ &t @a\n  EOF .end\n}\nt = {\n  /a/ &t\n  /b/ .end\n}\n[[ll]]\nmain = @a\n",

@@ -1,4 +1,4 @@
-1:11: [main]: syntax error at @lit.;
+1:11: [main > stmt]: syntax error at ";", expected "="
 ------
 @lit.var "var"
 @name "a"

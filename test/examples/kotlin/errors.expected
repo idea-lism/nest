@@ -1,6 +1,6 @@
-2:11: [initializer]: ends too early
+2:11: [initializer]: ends too early, expected annotated_expression (initializer opened at 2:9)
 2:11: token error
-3:11: [fun_params]: syntax error at @identifier
+3:11: [fun_params]: syntax error at @identifier (fun_params opened at 3:8)
 ------
   @identifier "A"
     @sep "\x0a  "

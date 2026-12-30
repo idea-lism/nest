@@ -1,6 +1,6 @@
-1:5: unclosed str
-1:5: unclosed interp
-1:5: unclosed str
+1:5: unclosed str (opened at 1:4)
+1:5: unclosed interp (opened at 1:2)
+1:5: unclosed str (opened at 1:1)
 ------
   @dquote """
     @interp_open "#{"

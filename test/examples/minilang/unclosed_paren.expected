@@ -1,4 +1,4 @@
-1:21: [main]: ends too early
+1:21: [main > body]: ends too early, expected @rparen
 ------
 @lit.fn "fn"
 @ident "foo"

@@ -76,6 +76,9 @@ static void test_errors(void) {
   _expect(src, "(bxxb)", "M[0,0]( S[0,1]( b[1,2] b[4,5] )[5,6] )[6,6] skipped S[2,4] "); // .fail on nothing
   _expect(src, "a(b", "M[0,0]( a[0,1] S[1,2]( b[2,3] )[3,3] )[3,3] unclosed S[3,3] ");
   _expect("M! - ; a a", "a", "M[0,0]( a[0,1] )[1,1] unclosed M[1,1] ");
+  // of the scope where the match began, though it has ended
+  _expect("M! - ; >S ; EOF .end\nS! ( .begin ; c .end .fail", "(cx",
+          "M[0,0]( S[0,1]( )[1,2] )[3,3] skipped S[1,2] skipped M[2,3] ");
 }
 
 static void test_lookahead(void) {

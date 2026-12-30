@@ -1,7 +1,7 @@
-1:5: [interp]: syntax error at str
-1:6: unclosed str
-1:6: unclosed interp
-1:6: unclosed str
+1:5: [interp]: syntax error at str, expected @interp_close (interp opened at 1:2)
+1:6: unclosed str (opened at 1:5)
+1:6: unclosed interp (opened at 1:2)
+1:6: unclosed str (opened at 1:1)
 ------
   @dquote """
     @interp_open "#{"

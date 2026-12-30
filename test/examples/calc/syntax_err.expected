@@ -1,4 +1,4 @@
-1:5: [main]: ends too early
+1:5: [main > factor]: ends too early, expected @rparen
 ------
 @lparen "("
 @number "1"

@@ -25,9 +25,13 @@ const escape = (text) =>
 
 // Lines as `nest p` prints them: columns count codepoints
 function errorLines(text, errors) {
-  return errors.map(({ start, message }) => {
-    const lines = text.slice(0, start).split("\n");
-    return `${lines.length}:${[...lines.at(-1)].length + 1}: ${message}\n`;
+  const position = (offset) => {
+    const lines = text.slice(0, offset).split("\n");
+    return `${lines.length}:${[...lines.at(-1)].length + 1}`;
+  };
+  return errors.map(({ kind, scope, scopeStart, start, message }) => {
+    const opened = `${kind === "unclosed" ? "" : `${scope} `}opened at ${position(scopeStart)}`;
+    return `${position(start)}: ${message}${scope === "main" || kind === "skipped" ? "" : ` (${opened})`}\n`;
   });
 }
 
@@ -167,9 +171,9 @@ test("scopes and ignored tokens", async () => {
   assert.deepEqual(show(unclosed), [
     "name 0-1", "open 1-2", "[list] 1-6", "name 2-3", "-space 3-4", "[note] 4-6", "-comment 5-6",
   ]);
-  assert.deepEqual(unclosed.errors.map((e) => [e.kind, e.scope, e.term, e.start, e.end, e.message]), [
-    ["unclosed", "note", null, 6, 6, "unclosed note"],
-    ["unclosed", "list", null, 6, 6, "unclosed list"],
+  assert.deepEqual(unclosed.errors.map((e) => [e.kind, e.scope, e.scopeStart, e.term, e.start, e.end, e.message]), [
+    ["unclosed", "note", 4, null, 6, 6, "unclosed note"],
+    ["unclosed", "list", 1, null, 6, 6, "unclosed list"],
   ]);
   assert.deepEqual(show(parser.tokens("")), []);
   parser.parse("a"); // reports no terms
@@ -215,6 +219,41 @@ test("positions are UTF-16 offsets", async () => {
   assert.deepEqual([...second.list.a].map((a) => [a.$text, a.$start]), [["x", 3], ["😀", 4]]);
   assert.deepEqual([version.root.b.$text, version.root.b.$start, version.root.$end], ["éé", 7, 9]);
   assert.equal(parser.parse("\ude00éé").text, "\ufffdéé");
+});
+
+test("what was expected", async () => {
+  const parser = await openGrammar(`[[vpa]]
+main = {
+  /[a-z]/ @name
+  ' '
+  *ops
+  list
+  EOF .end
+}
+*ops = @{
+  '='
+  '\\n'
+}
+*face = @{
+  '😀'
+}
+list = "(" .begin {
+  /[a-z]/ @name
+  *face
+  ")" .end
+}
+[[ll]]
+main = pair* name
+pair = '=' name list '\\n'
+name = @name
+list = '😀' name
+`);
+  const errors = (text) =>
+    parser.parse(text).errors.map((e) => [e.scope, e.scopeStart, e.term, e.rule, e.expected, e.start, e.message]);
+  assert.deepEqual(errors("=a(😀a) a"), [["main", 0, "name", "pair", "lit.\n", 8, '[main > pair]: syntax error at @name, expected "\\x0a"']]);
+  assert.deepEqual(errors("=a(😀)\na"), [["list", 2, null, null, "name", 5, "[list]: ends too early, expected name"]]);
+  assert.deepEqual(errors("=aa"), [["main", 0, "name", "pair", "list", 2, "[main > pair]: syntax error at @name, expected list"]]);
+  assert.deepEqual(errors("a="), [["main", 0, "lit.=", null, null, 1, '[main]: syntax error at "="']]);
 });
 
 test("edits that split and join surrogate pairs", async () => {

@@ -170,7 +170,10 @@ static void _write_record(Tree* t, const OpenPiece* piece, int32_t start) {
     TreeError error = t->open_errors[i];
     _varint(b, error.kind);
     _varint(b, (uint32_t)error.scope_id);
+    _varint(b, (uint32_t)(error.scope_start - start));
     _varint(b, (uint32_t)error.term_id);
+    _varint(b, (uint32_t)error.rule_id);
+    _varint(b, (uint32_t)error.expected);
     _varint(b, (uint32_t)error.span.start - (uint32_t)from);
     _varint(b, (uint32_t)(error.span.end - error.span.start));
     from = error.span.start;
@@ -257,7 +260,10 @@ static TreeError _read_error(const Tree* t, uint32_t* at, int32_t from) {
   TreeError error;
   error.kind = (TreeErrorKind)tree_read_varint(t, at);
   error.scope_id = (int32_t)tree_read_varint(t, at);
+  error.scope_start = (int32_t)tree_read_varint(t, at); // from the start of the piece
   error.term_id = (int32_t)tree_read_varint(t, at);
+  error.rule_id = (int32_t)tree_read_varint(t, at);
+  error.expected = (int32_t)tree_read_varint(t, at);
   error.span.start = (int32_t)((uint32_t)from + tree_read_varint(t, at));
   error.span.end = error.span.start + (int32_t)tree_read_varint(t, at);
   return error;
@@ -305,6 +311,7 @@ TreeChildren tree_children(const Tree* t, const TreePiece* piece, int32_t start)
 }
 
 typedef struct {
+  int32_t start;
   TreeChildren children;
   uint32_t errors_at;
   uint32_t error_size; // left, `error` included
@@ -313,7 +320,7 @@ typedef struct {
 
 static ErrorFrame _error_frame(const Tree* t, TreeChild child) {
   TreePiece piece = tree_piece(t, child.piece_at);
-  ErrorFrame f = {.errors_at = piece.errors_at, .error_size = piece.error_size};
+  ErrorFrame f = {.start = child.start, .errors_at = piece.errors_at, .error_size = piece.error_size};
   if (piece.has_errors) {
     f.children = tree_children(t, &piece, child.start);
   }
@@ -331,6 +338,7 @@ TreeErrors tree_errors(const Tree* t, uint32_t version) {
   while (darray_size(stack)) {
     ErrorFrame* f = &stack[darray_size(stack) - 1];
     if (f->error_size && (!f->children.has_child || f->error.span.start <= f->children.child.start)) {
+      f->error.scope_start += f->start;
       darray_push(errors, f->error);
       if (--f->error_size) {
         f->error = _read_error(t, &f->errors_at, f->error.span.start);

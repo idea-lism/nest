@@ -1,6 +1,6 @@
-2:3: [main]: syntax error at body
-3:8: unclosed body
-3:8: unclosed body
+2:3: [main > function]: syntax error at body, expected params
+3:8: unclosed body (opened at 3:7)
+3:8: unclosed body (opened at 3:5)
 ------
 @name "f"
   @name "a"

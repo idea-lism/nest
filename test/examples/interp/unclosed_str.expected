@@ -1,4 +1,4 @@
-1:7: unclosed str
+1:7: unclosed str (opened at 1:1)
 ------
   @dquote """
   @str_char "h"

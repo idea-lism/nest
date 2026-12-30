@@ -65,7 +65,8 @@ static void _expect_errors(const Tree* t, uint32_t version, const TreeError* exp
   for (size_t i = 0; i < size; i++) {
     TreeError a = errors[i];
     TreeError e = expected[i];
-    assert(a.kind == e.kind && a.scope_id == e.scope_id && a.term_id == e.term_id);
+    assert(a.kind == e.kind && a.scope_id == e.scope_id && a.scope_start == e.scope_start && a.term_id == e.term_id);
+    assert(a.rule_id == e.rule_id && a.expected == e.expected);
     assert(a.span.start == e.span.start && a.span.end == e.span.end);
   }
   darray_del(errors);
@@ -76,10 +77,10 @@ static void test_errors(void) {
   for (size_t i = 0; i < NUMBER_SIZE; i++) {
     int32_t n = NUMBERS[i];
     const TreeError errors[] = {
-        {TREE_SKIPPED, 1, 0, {0, n}},
-        {TREE_REJECTED, 2, n, {n + 1, n + 1}},
-        {TREE_UNCLOSED, 2, 0, {n + 2, n + 2}},
-        {TREE_REJECTED, 1, 0, {2 * n + 3, 2 * n + 4}},
+        {TREE_SKIPPED, 1, 0, 0, 0, 0, {0, n}},
+        {TREE_REJECTED, 2, n + 1, n, n, -n, {n + 1, n + 1}},
+        {TREE_UNCLOSED, 3, n + 2, 0, 0, 0, {n + 2, n + 2}}, // of a scope without a piece
+        {TREE_REJECTED, 1, 0, 0, 0, n, {2 * n + 3, 2 * n + 4}},
     };
     Tree* t = tree_new();
     tree_open(t, 0, 0);
@@ -104,7 +105,7 @@ static void test_errors(void) {
     child.start = 3;
     assert(tree_reuse(t, child) == 4);
     tree_close(t, 9, false);
-    const TreeError moved[] = {{TREE_REJECTED, 2, n, {3, 3}}, {TREE_UNCLOSED, 2, 0, {4, 4}}};
+    const TreeError moved[] = {{TREE_REJECTED, 2, 3, n, n, -n, {3, 3}}, {TREE_UNCLOSED, 3, 4, 0, 0, 0, {4, 4}}};
     _expect_errors(t, t->root, moved, 2);
     _expect_errors(t, version, errors, 4); // the old one stays
     tree_del(t);

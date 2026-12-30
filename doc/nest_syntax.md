@@ -374,6 +374,9 @@ A parser made by `nest` goes on after an error, and always returns a tree.
 | Message of `nest p` | Meaning |
 |---|---|
 | `1:3: token error` | no line of the scope matches here. The lexer skips one character |
-| `1:9: [main]: syntax error at @semi` | the rule `main` doesn't expect this token. The rest of this scope is skipped |
-| `1:5: [main]: ends too early` | something is missing at the end of the scope |
-| `1:7: unclosed string` | the input ends inside the scope |
+| `1:9: [main > let]: syntax error at @semi, expected expr` | in the scope `main`, the rule `let` needs an `expr` here. The rest of this scope is skipped |
+| `1:5: [main > let]: ends too early, expected ";"` | something is missing at the end of the scope |
+| `1:7: unclosed string (opened at 1:3)` | the input ends inside the scope |
+
+Only what is necessary counts as expected: in `let a = 1 2;` that is `;`, though an operator would fit too. Name your rules well,
+since their names stand in messages. A group and a repetition with `+` have none, so nothing is expected in front of them.

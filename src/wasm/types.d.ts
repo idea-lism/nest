@@ -10,8 +10,14 @@ export interface Node {
 export interface ParseError {
   kind: "rejected" | "skipped" | "unclosed";
   scope: string;
+  /** Where the scope was opened. */
+  scopeStart: number;
   /** Of "rejected": a token or scope, or null if the scope ended too early. */
   term: string | null;
+  /** Of "rejected": the innermost rule that is not complete, or null if it is the one of the scope. */
+  rule: string | null;
+  /** Of "rejected": a token, scope or rule, or null if there is none. */
+  expected: string | null;
   start: number;
   end: number;
   message: string;

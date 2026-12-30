@@ -10,7 +10,8 @@ reading an older one. The buffer is freed as a whole.
 A scope with a parse error is a failed piece: a span, no children. The rest of the tree is not affected. Skipped text of
 a lexer error is not in the tree.
 
-Node layouts are compiled into the parser and the getters, so the buffer holds no rule ids, token ids or field names.
+Node layouts are compiled into the parser and the getters, so the buffer holds no rule ids, token ids or field names,
+except in errors.
 
 ## Layout
 
@@ -78,13 +79,30 @@ typedef enum {
 typedef struct {
   TreeErrorKind kind;
   int32_t scope_id;
-  int32_t term_id; // TREE_REJECTED: 0 = the scope ended too early
+  int32_t scope_start; // of its leader. A scope without a rule has no piece, its errors are in the one around it
+  int32_t term_id;     // TREE_REJECTED: 0 = the scope ended too early
+  int32_t rule_id;     // TREE_REJECTED: the innermost rule that is not complete, 0 = the one of the scope
+  int32_t expected;    // TREE_REJECTED: LlSymbol of a token, scope or rule, 0 = none. See ll.md
   Span span;
 } TreeError;
 typedef TreeError* TreeErrors;
 
 // All errors of a version in source order. Caller frees the darray.
 TreeErrors tree_errors(const Tree* t, uint32_t version);
+```
+
+In the generated header, rules and what is expected are names, since the header has no rule ids:
+
+```c
+typedef struct {
+  CalcErrorKind kind;
+  int32_t scope_id;
+  int32_t scope_start;  // where the scope was opened
+  int32_t term_id;      // CalcRejected: a token or scope, 0 = the scope ended too early
+  const char* rule;     // CalcRejected: the innermost rule that is not complete, NULL = the one of the scope
+  const char* expected; // CalcRejected: the name of a token, scope or rule, NULL = none
+  CalcSpan span;
+} CalcError;
 ```
 
 ## Access

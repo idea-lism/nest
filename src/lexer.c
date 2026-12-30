@@ -8,6 +8,7 @@
 typedef struct {
   int32_t scope_id;
   bool has_parser;
+  int32_t start;
   int32_t body_at;  // byte behind the leader
   int32_t read_end; // the furthest the lexer has read in it
 } LexScope;
@@ -122,6 +123,7 @@ static void _open(Lexer* l, int32_t scope_id, bool has_parser) {
   LexScope scope = {
       .scope_id = scope_id,
       .has_parser = has_parser,
+      .start = l->start,
       .body_at = l->end.byte_index,
       .read_end = l->end.cp_index,
   };
@@ -202,28 +204,38 @@ void lex_undeclared(int64_t lexer, int64_t hook_id) {
   abort();
 }
 
+// `scope`: where the step began. The action may have opened or closed some.
+static void _error(Lexer* l, TreeErrorKind kind, const LexScope* scope) {
+  tree_error(l->tree, (TreeError){
+                          .kind = kind,
+                          .scope_id = scope->scope_id,
+                          .scope_start = scope->start,
+                          .span = _match(l),
+                      });
+}
+
 // Skip what .fail matched, or one codepoint.
-static void _skip(Lexer* l, int32_t scope_id) {
+static void _skip(Lexer* l, const LexScope* scope) {
   if (l->end.cp_index == l->start) {
     ustr_iter_next(&l->end);
   }
   TreeError* last = tree_last_error(l->tree);
-  if (last && last->kind == TREE_SKIPPED && last->scope_id == scope_id && last->span.end == l->start) {
+  if (last && last->kind == TREE_SKIPPED && last->scope_id == scope->scope_id && last->span.end == l->start) {
     last->span.end = l->end.cp_index;
   } else {
-    tree_error(l->tree, (TreeError){.kind = TREE_SKIPPED, .scope_id = scope_id, .span = _match(l)});
+    _error(l, TREE_SKIPPED, scope);
   }
 }
 
 static void _step(Lexer* l) {
   int64_t lexer = (int64_t)l;
-  int32_t scope_id = _scope(l)->scope_id;
+  LexScope scope = *_scope(l);
   bool is_eof = _is_eof(l->end);
   l->start = l->end.cp_index;
   l->next = l->end;
-  int64_t action_id = is_eof ? l->code->eof(lexer, scope_id) : 0;
+  int64_t action_id = is_eof ? l->code->eof(lexer, scope.scope_id) : 0;
   if (!action_id) {
-    action_id = l->code->scan(lexer, scope_id);
+    action_id = l->code->scan(lexer, scope.scope_id);
   }
   _note_read(l);
   l->has_failed = !action_id;
@@ -234,10 +246,10 @@ static void _step(Lexer* l) {
     return; // a failed trial needs no error, only the answer
   }
   if (is_eof) {
-    tree_error(l->tree, (TreeError){.kind = TREE_UNCLOSED, .scope_id = scope_id, .span = _match(l)});
+    _error(l, TREE_UNCLOSED, &scope);
     _end(l, true, ll_unclosed);
   } else {
-    _skip(l, scope_id);
+    _skip(l, &scope);
   }
 }
 

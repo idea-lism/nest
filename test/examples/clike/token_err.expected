@@ -1,5 +1,5 @@
 1:3: token error
-1:4: [main]: syntax error at @semi
+1:4: [main > assign_stmt]: syntax error at @semi, expected expr
 ------
 @ident "x"
 @assign "="

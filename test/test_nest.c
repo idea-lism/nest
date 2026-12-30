@@ -143,9 +143,9 @@ static const char* USER =
     "    LispError e = errors[i];\n"
     "    const char* kind = e.kind == LispRejected ? \"rejected\" : e.kind == LispSkipped ? "
     "\"skipped\" : \"unclosed\";\n"
-    "    snprintf(dump + strlen(dump), sizeof(dump) - strlen(dump), \"| %s %s in %s %d-%d \", kind, "
-    "lisp_tok_name(e.term_id),\n"
-    "            lisp_tok_name(e.scope_id), e.span.start, e.span.end);\n"
+    "    snprintf(dump + strlen(dump), sizeof(dump) - strlen(dump), \"| %s %s in %s@%d > %s for %s %d-%d \", kind, "
+    "lisp_tok_name(e.term_id), lisp_tok_name(e.scope_id), e.scope_start, e.rule ? e.rule : \"-\",\n"
+    "            e.expected ? e.expected : \"-\", e.span.start, e.span.end);\n"
     "  }\n"
     "  free(errors);\n"
     "  if (strcmp(dump, expected) != 0) {\n"
@@ -163,7 +163,8 @@ static const char* USER =
     "  LispTree* tree = lisp_tree_new();\n"
     "  LispVersion first = lisp_parse(tree, text, user);\n"
     "  const char* first_dump = \"name:a = 1 ( type:b ( type:b name:c = ( 2 ) ) ) type:b failed( ) \"\n"
-    "                           \"| skipped end in main 23-24 | rejected lit.= in list 30-31 \";\n"
+    "                           \"| skipped end in main@0 > - for - 23-24 | rejected lit.= in list@27 > - for - 30-31 "
+    "\";\n"
     "  expect(tree, first, text, first_dump);\n"
     "  assert(state.calls == 5);\n"
     "\n"
@@ -175,7 +176,7 @@ static const char* USER =
     "  LispVersion second = lisp_edit(tree, new_text, edit, user);\n"
     "  expect(tree, second, new_text,\n"
     "         \"name:a = 1 ( type:b ( type:b name:c = ( 20 ) ) ) type:b failed( ) \"\n"
-    "         \"| skipped end in main 24-25 | rejected lit.= in list 31-32 \");\n"
+    "         \"| skipped end in main@0 > - for - 24-25 | rejected lit.= in list@28 > - for - 31-32 \");\n"
     "\n"
     "  // `a` becomes `d`: no list is parsed again, but `b` is still a type\n"
     "  const char* last_src = \"d=1 (type b (b c=(20))) é b (3 =)\";\n"
@@ -185,7 +186,7 @@ static const char* USER =
     "  LispVersion third = lisp_edit(tree, last_text, edit, user);\n"
     "  expect(tree, third, last_text,\n"
     "         \"name:d = 1 ( type:b ( type:b name:c = ( 20 ) ) ) type:b failed( ) \"\n"
-    "         \"| skipped end in main 24-25 | rejected lit.= in list 31-32 \");\n"
+    "         \"| skipped end in main@0 > - for - 24-25 | rejected lit.= in list@28 > - for - 31-32 \");\n"
     "  assert(state.calls == 2);\n"
     "\n"
     "  expect(tree, first, text, first_dump); // undo\n"
@@ -347,7 +348,43 @@ static void test_main_is_last(void) {
   _expect_ok("cd " DIR " && ../nest c last.nest -p last && " CC "-std=c23 last.c -o last");
   _expect_output("cd " DIR " && printf 'b(a)' > last.txt && ./last last.txt",
                  "------\n@b \"b\"\n  @a \"a\"\n------\n" LAST_TREE);
-  _expect_error("printf '(a)' | " DIR "/../nest p " DIR "/last.nest", "1:1: [main]: syntax error at list\n");
+  _expect_error("printf '(a)' | " DIR "/../nest p " DIR "/last.nest",
+                "1:1: [main]: syntax error at list, expected @b\n");
+}
+
+// The same messages from `nest p` and from <PREFIX>_MAIN: rules, literals, scopes, and lines of both positions
+static void test_messages(void) {
+  _write(DIR "/messages.nest",
+         "[[vpa]]\n%ignore @space\n*common = {\n  /\\w/ @name\n  /\\s+/ @space\n  *ops\n  block\n  note\n}\nnote = '(' "
+         ".begin {\n  /[^)]/\n  ')' .end\n}\n"
+         "*ops = @{\n  '='\n  ';'\n  '\\n!\"'\n}\n"
+         "main = {\n  *common\n  EOF .end\n}\nblock = '{' .begin {\n  *common\n  '}' .end\n}\n"
+         "[[ll]]\nmain = stmt*\nblock = stmt*\n"
+         "stmt = [\n  @name '=' value '\\n!\"'? ';'\n  block ';'\n]\nvalue = [\n  @name\n  block\n]\n");
+  _write(DIR "/messages.c", "#define MSG_IMPLEMENTATION\n#define MSG_MAIN\n#include \"msg.h\"\n");
+  _expect_ok("cd " DIR " && ../nest c messages.nest -p msg && " CC "-std=c23 messages.c -o messages");
+  static const char* cases[][2] = {
+      {"a = b c;", "1:7: [main > stmt]: syntax error at @name, expected \";\"\n"},
+      {"a = ;", "1:5: [main > stmt]: syntax error at \";\", expected value\n"},
+      {"a {}", "1:3: [main > stmt]: syntax error at block, expected \"=\"\n"},
+      {";", "1:1: [main]: syntax error at \";\"\n"},
+      {"a = b", "1:6: [main > stmt]: ends too early, expected \";\"\n"},
+      {"a =\\n  {\\n x = ? };",
+       "3:6: token error\n3:8: [block > stmt]: ends too early, expected value (block opened at 2:3)\n"},
+      {"a =\\n!\";", "1:4: [main > stmt]: syntax error at \"\\x0a!\"\", expected value\n"},
+      {"\\n{ {", "2:4: unclosed block (opened at 2:3)\n2:4: unclosed block (opened at 2:1)\n"
+                 "2:4: [main > stmt]: ends too early, expected \";\"\n"},
+      // a note has no rule
+      {"{ (a", "1:5: unclosed note (opened at 1:3)\n1:5: unclosed block (opened at 1:1)\n"
+               "1:5: [main > stmt]: ends too early, expected \";\"\n"},
+  };
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    char script[256];
+    snprintf(script, sizeof(script), "cd " DIR " && printf '%s' > in.txt && ../nest p messages.nest < in.txt",
+             cases[i][0]);
+    _expect_output(script, cases[i][1]);
+    _expect_output("cd " DIR " && ./messages in.txt | sed '/^------$/,$d'", cases[i][1]);
+  }
 }
 
 // --- -o and - ---
@@ -506,6 +543,7 @@ int main(void) {
   RUN(test_warnings);
   RUN(test_choices_of_other_branches);
   RUN(test_main_is_last);
+  RUN(test_messages);
   RUN(test_output);
   RUN(test_wasm);
   RUN(test_lex);

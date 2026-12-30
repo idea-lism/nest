@@ -81,16 +81,13 @@ MIR_item_t ll_gen(MIR_context_t ctx, LlTable* table, Bitset* literals);
 
 typedef struct {
   void (*expand)(int64_t parser, int64_t symbol, int64_t term_id); // ll_expand
-  int32_t term_size; // term ids are below this
+  int32_t rule_size; // rule ids are at most this. Groups and repetitions come behind them
 } LlCode;
 typedef struct LlParser LlParser;
 
 // Errors go to the tree.
 LlParser* ll_new(const LlCode* code, Tree* tree);
 void ll_del(LlParser* p);
-
-// Terms that can come next in the current scope, for error messages. 0 = the scope can end. Caller frees the darray.
-int32_t* ll_expected(LlParser* p);
 
 void ll_begin(LlParser* p, int32_t scope_id, Span leader);
 void ll_feed(LlParser* p, int32_t token_id, Span span);
@@ -105,7 +102,7 @@ void ll_reuse(LlParser* p, int32_t scope_id, Span leader, TreeChild child);
 - `ll_begin` also feeds the scope term to the enclosing parser, so nodes come in source order.
 - A scope is one node.
 - `ll_expand` replaces a rule on the stack with the symbols of the branch the term chooses, and writes the node's start and choices.
-- After an error, `ll_expected` still answers for the point before the rejected term.
+- Where a rule ends, the stack holds its rule id, so an error knows the rule it is in.
 - All open scopes share one stack, and repetition does not grow it.
 
 ## Errors
@@ -114,6 +111,14 @@ At most one error per scope: report it, drop the scope's remaining tokens. Child
 
 The scope is failed in the [tree](tree.md), the enclosing one goes on.
 
+An error tells what was expected: the first symbol on the stack that can't be empty. A token, a scope or a rule. What is
+optional in front of it is left out: in `x = 1 2;` that is `;`, though an operator fits too.
+
+- No search is needed. A term that doesn't fit chooses the empty branch wherever there is one, so it stops at that symbol.
+- The rule of the error is the one that this symbol belongs to: the innermost one that is not complete. Above, that is
+  the assignment, not the expression.
+- Nothing is expected if the scope could have ended, or if the symbol has no name: a group, or a repetition with `+`.
+
 A `sorry` scope drops its tokens the same way, without the error.
 
 ## Tests
@@ -121,3 +126,4 @@ A `sorry` scope drops its tokens the same way, without the error.
 - FIRST/FOLLOW and trees against a brute-force reference, on random grammars.
 - Constant stack depth over a long repetition.
 - Errors in parent and child scopes are all reported.
+- What was expected, and in which rule, against a brute-force reference on random grammars.

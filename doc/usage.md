@@ -101,7 +101,8 @@ static void print_errors(const ConfTree* tree, ConfVersion version, const char* 
     const char* scope = conf_tok_name(errors[i].scope_id);
     switch (errors[i].kind) {
     case ConfRejected:
-      printf("line %d: unexpected %s in %s\n", line, conf_tok_name(errors[i].term_id), scope);
+      printf("line %d: unexpected %s in %s", line, conf_tok_name(errors[i].term_id), scope);
+      printf(errors[i].expected ? ", expected %s\n" : "\n", errors[i].expected);
       break;
     case ConfSkipped:
       printf("line %d: unknown text in %s\n", line, scope);
@@ -205,8 +206,11 @@ The structs stand at the top of `conf.h`: look there for what your grammar has b
 | `ConfSkipped` | the lexer found no token |
 | `ConfUnclosed` | the text ended inside of the scope |
 
-`scope_id` is where it happened. `conf_tok_name` gives the name of a token or scope, the constants are `CONF_TOK_NUMBER` and
-`CONF_SCOPE_LIST`. Tokens from a `@{ ... }` have no constant, and names like `lit.=`.
+`scope_id` is where it happened, and `scope_start` where that scope was opened. With `ConfRejected`, `expected` is the name of
+the token, scope or rule that is missing, and `rule` that of the innermost rule that needs it. `rule` is `NULL` if that is the
+rule of the scope, `expected` if there is nothing to name.
+
+`conf_tok_name` gives the name of a token or scope, the constants are `CONF_TOK_NUMBER` and `CONF_SCOPE_LIST`. Tokens from a `@{ ... }` have no constant, and names like `lit.=`.
 
 A syntax error only fails its own scope: above, `size` and `sides` are still there, but the list has no elements. Unknown text
 is skipped and fails nothing.

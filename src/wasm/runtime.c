@@ -28,6 +28,7 @@ typedef struct {
 
 static Tree* tree;
 static int32_t main_scope_id;
+static int32_t rule_size;
 static bool* is_ignored; // darray, by token id
 
 static bool has_terms; // are they wanted
@@ -77,8 +78,9 @@ static uint32_t _hook(void*, int32_t hook_id, Span span) { return hook(hook_id, 
 
 static_assert(offsetof(Tree, bytes) == 0 && offsetof(TreeBuffer, data) == 0, "the loader reads the tree");
 
-const Tree* init(int32_t token_size, int32_t main_id) {
+const Tree* init(int32_t token_size, int32_t main_id, int32_t rules) {
   main_scope_id = main_id;
+  rule_size = rules;
   is_ignored = darray_new(sizeof(bool), (size_t)token_size + 1);
   terms = darray_new(sizeof(Term), 0);
   open = darray_new(sizeof(size_t), 0);
@@ -103,7 +105,7 @@ static const Result* _run(Tree* t, const char* text, size_t bytesize, const LexE
   open = darray_grow(open, 0);
 
   LexCode lex = {lex_scan, lex_look, lex_act, lex_eof, _hook, main_scope_id};
-  LlCode ll = {.expand = ll_expand};
+  LlCode ll = {ll_expand, rule_size};
   char* ustr = ustr_new(bytesize, text);
   text_size = ustr_size(ustr);
   uint32_t version = lex_run(&lex, &ll, t, ustr, edit, (LexUser){NULL, save, load});

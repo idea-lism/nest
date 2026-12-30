@@ -1,4 +1,4 @@
-1:6: [main]: syntax error at @rbrace
+1:6: [main > object]: syntax error at @rbrace, expected pair
 ------
 @lbrace "{"
 @ident "a"

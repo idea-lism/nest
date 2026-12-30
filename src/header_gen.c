@@ -64,7 +64,10 @@ static const char* DECLARATIONS = //
     "typedef struct {\n"
     "  @ErrorKind kind;\n"
     "  int32_t scope_id;\n"
-    "  int32_t term_id; // @Rejected: a token or scope, 0 = the scope ended too early\n"
+    "  int32_t scope_start;  // where the scope was opened\n"
+    "  int32_t term_id;      // @Rejected: a token or scope, 0 = the scope ended too early\n"
+    "  const char* rule;     // @Rejected: the innermost rule that is not complete, NULL = the one of the scope\n"
+    "  const char* expected; // @Rejected: the name of a token, scope or rule, NULL = none\n"
     "  @Span span;\n"
     "} @Error;\n"
     "\n"
@@ -105,7 +108,15 @@ static const char* DEFINITIONS = //
     "free()\n"
     "  for (int32_t i = 0; i < *size; i++) {\n"
     "    TreeError e = errors[i];\n"
-    "    copy[i] = (@Error){(@ErrorKind)e.kind, e.scope_id, e.term_id, {e.span.start, e.span.end}};\n"
+    "    copy[i] = (@Error){\n"
+    "        .kind = (@ErrorKind)e.kind,\n"
+    "        .scope_id = e.scope_id,\n"
+    "        .scope_start = e.scope_start,\n"
+    "        .term_id = e.term_id,\n"
+    "        .rule = e.rule_id ? _$_rule_names[e.rule_id - 1] : NULL,\n"
+    "        .expected = e.expected ? _$_symbol_name(e.expected) : NULL,\n"
+    "        .span = {e.span.start, e.span.end},\n"
+    "    };\n"
     "  }\n"
     "  darray_del(errors);\n"
     "  return copy;\n"
@@ -202,6 +213,15 @@ static void _code(Gen* g) {
   MIR_finish(ctx);
 }
 
+static void _rule_names(Gen* g) {
+  _template(g, "\nstatic const char* const _$_rule_names[] = {\n");
+  for (size_t i = 0; i < darray_size(g->ps->ll_rules); i++) {
+    fprintf(g->out, "    \"%s\",\n", g->ps->ll_rules[i].name);
+  }
+  _template(g, "};\n\nstatic const char* _$_symbol_name(int32_t symbol) {\n"
+               "  return symbol < 0 ? _$_rule_names[-symbol - 1] : $_tok_name(symbol);\n}\n");
+}
+
 static void _if_defined(Gen* g, const char* suffix) {
   fputs("\n#ifdef ", g->out);
   _upper(g->out, g->prefix);
@@ -229,7 +249,8 @@ void header_gen(ParseState* ps, const char* prefix, const char* runtime, FILE* o
   _template(&g, "\nstatic const LexCode _$_lex_code = {lex_scan, lex_look, lex_act, lex_eof, _$_hook, ");
   fprintf(out, "%d};\n", vpa_main_scope_id(&ps->vpa));
   _template(&g, "static const LlCode _$_ll_code = {ll_expand, ");
-  fprintf(out, "%zu};\n", _token_size(&g) + darray_size(ps->vpa.scopes) + 1);
+  fprintf(out, "%zu};\n", darray_size(ps->ll_rules));
+  _rule_names(&g);
   _template(&g, DEFINITIONS);
   _tok_name(&g);
   fputc('\n', out);
