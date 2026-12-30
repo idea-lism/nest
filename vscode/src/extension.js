@@ -63,6 +63,18 @@ function showDiagnostics(params) {
   updateWorkbench(document);
 }
 
+// Where the name at `position` leads. If there are several places, VS Code lets the user choose.
+async function provideDefinition(document, { line, character }) {
+  const locations = await server?.request("textDocument/definition", {
+    textDocument: { uri: document.uri.toString() },
+    position: { line, character },
+  });
+  return locations?.map(
+    ({ range: { start, end } }) =>
+      new vscode.Location(document.uri, new vscode.Range(start.line, start.character, end.line, end.character)),
+  );
+}
+
 // --- The workbench ---
 
 function updateWorkbench(grammar) {
@@ -189,6 +201,7 @@ function activate(context) {
     diagnostics,
     ...activateWorkbench(),
     vscode.commands.registerCommand("nest.openWorkbench", openCommand),
+    vscode.languages.registerDefinitionProvider({ language: "nest" }, { provideDefinition }),
     vscode.workspace.onDidOpenTextDocument(didOpen),
     vscode.workspace.onDidChangeTextDocument(didChange),
     vscode.workspace.onDidCloseTextDocument(didClose),

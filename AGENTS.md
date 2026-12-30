@@ -44,6 +44,7 @@ nest/
 │   │                         # reports terms; libc.c, include/: what it needs of libc
 │   ├── jit.c / jit.h         # grammar -> lexer and parser in memory, by MIR's JIT
 │   ├── server.c / server.h   # `nest s`: language server
+│   ├── definition.c / .h     # where the names of a .nest file lead, for the server
 │   ├── json.c / json.h       # JSON for the server
 │   ├── nest.c                # the `nest` command: v, c, h; p and l are in run.c, s in server.c, w in wasm_gen.c
 │   ├── vpa.h                 # VPA/scoped-lexer data types

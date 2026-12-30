@@ -33,6 +33,32 @@ test("diagnostics follow the text", async () => {
   assert.deepEqual(urls, []); // nest.path wins
 });
 
+test("names lead to their definitions", async () => {
+  const [document] = state.documents;
+  state.settings.path = NEST;
+  activate();
+  await new Promise(setImmediate); // the server runs, but is not initialized
+  const find = (text) =>
+    state.definitionProvider.provideDefinition(document, document.positionAt(document.text.lastIndexOf(text)));
+  const [location] = await find("@a");
+  assert.deepEqual([location.uri, location.range.numbers], [document.uri, [2, 6, 2, 8]]);
+  edit(document, "main", "\n\nmain"); // the answer is about the new text
+  assert.deepEqual((await find("main")).map(({ range }) => range.numbers), [[3, 0, 3, 4]]);
+  assert.deepEqual(await find("EOF"), []);
+});
+
+test("an older nest without definitions, and one that ends", { skip: process.platform === "win32" }, async () => {
+  const file = path.join(state.dir, "old");
+  const answer = (message) => `Content-Length: ${message.length}\\r\\n\\r\\n${message}`;
+  const error = '{"id":1,"error":{"code":-32601,"message":""}}';
+  fs.writeFileSync(file, `#!/bin/sh\nprintf '${answer('{"id":0,"result":{}}')}${answer(error)}'\nsleep 0.3\n`, { mode: 0o755 });
+  state.settings.path = file;
+  activate();
+  const find = () => state.definitionProvider.provideDefinition(state.documents[0], { line: 0, character: 0 });
+  assert.deepEqual(await Promise.all([find(), find()]), [undefined, undefined]);
+  assert.equal(await find(), undefined);
+});
+
 test("a relative nest.path is refused", async () => {
   state.settings.path = "nest";
   activate();

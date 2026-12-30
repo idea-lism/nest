@@ -9,7 +9,7 @@ for `.nest` files, on stdin and stdout.
 - An edit is parsed as an edit ([tree](tree.md)): `nest` uses its own incremental parser.
 - Any LSP client can use it, nothing is special to VS Code.
 
-Not yet: outline, go to definition, completion.
+Not yet: outline, completion.
 
 ## Constraints
 
@@ -31,6 +31,16 @@ Not yet: outline, go to definition, completion.
   freed: in the pilot, 200 edits of a 224 KB text in a single scope took 214 MB.
 - **Each change is answered with all diagnostics and the document version**, also without errors, so a client knows when
   the grammar is valid: no diagnostic is an error. The warnings of `nest v` are warnings.
+
+## Definitions
+
+`textDocument/definition` answers with all places a name leads to, but never with the clicked one:
+
+- a token or literal: where the lexer emits it
+- a rule, scope, macro or `%define`: its definition. A hook: its `%effect`
+- the name in the definition of a scope: the rule that parses it, and back
+
+Names are read from the text between child scopes in the tree, so syntax errors don't hide them.
 
 ## Tests
 

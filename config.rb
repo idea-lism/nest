@@ -77,6 +77,11 @@ def generate dst, from:, cmd:
   $extra_ninja << "build #{dst}: generate #{from.join(' ')}\n  cmd = #{cmd}\n"
 end
 
+# A short name for a file, for `ninja <name>`
+def phony name, from:
+  $extra_ninja << "build #{name}: phony #{from}\n"
+end
+
 # `ninja package`: a .tar.gz, with an executable and other files in a folder of the same name
 def package name, exe:, files:
   dir = "#{BUILDDIR}/#{name}"
@@ -86,7 +91,7 @@ def package name, exe:, files:
     "cp #{BUILDDIR}/#{exe}#{OS == "windows" ? ".exe" : ""} #{files.join(' ')} #{dir}",
     "COPYFILE_DISABLE=1 tar --no-xattrs -czf #{dir}.tar.gz -C #{BUILDDIR} #{name}", # or macOS adds its metadata
   ].join(" && ")
-  $extra_ninja << "build package: phony #{dir}.tar.gz\n"
+  phony "package", from: "#{dir}.tar.gz"
 end
 
 def sh *cmd, **opts

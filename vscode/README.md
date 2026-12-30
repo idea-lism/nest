@@ -1,9 +1,23 @@
 # Nest
 
-VS Code extension for `.nest` grammar files: syntax highlighting, errors while you type, and a workbench.
+VS Code extension for `.nest` grammar files: syntax highlighting, errors while you type, go to definition, and a
+workbench.
 
 Errors come from [nest](https://github.com/idea-lism/nest) itself. The extension offers to download it, for macOS arm64, Linux
 x86_64 and Windows x86_64. On other systems, or for your own build, set `nest.path` to its absolute path.
+
+## Go to definition
+
+`Cmd`+click or `Ctrl`+click a name, or press `F12` on it:
+
+| name | leads to |
+|---|---|
+| `@token`, a literal in `[[ll]]` | where the lexer emits it. If there are several places, VS Code lists them |
+| a rule in `[[ll]]` | its definition |
+| a scope or `*macro` in `[[vpa]]` | its definition |
+| `ID`, `\{ID}` | its `%define` |
+| `.hook` | its `%effect` |
+| `name =` | the other part: from the scope in `[[vpa]]` to the rule in `[[ll]]`, and back |
 
 ## Workbench
 
@@ -46,12 +60,14 @@ pnpm test
 pnpm run deploy
 ```
 
-This packages the `.vsix` and installs it with `code --install-extension`.
+This packages the `.vsix` and installs it with `code --install-extension`. It needs `build.ninja`: run `ruby config.rb` in the
+root of the repository first.
 The same script is wired to the default build task (`Cmd+Shift+B`).
 
-## Package manually
+## Package only
+
+In the root of the repository:
 
 ```sh
-pnpm install
-pnpm dlx @vscode/vsce package --allow-missing-repository
+ninja vsix    # writes build/nest.vsix
 ```

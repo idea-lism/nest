@@ -244,7 +244,124 @@ static void test_line_ends(void) {
   _end(&s, answers);
 }
 
-// --- Random changes: the same diagnostics as opening the final text ---
+// --- Definitions ---
+
+static void _ask_definition(Session* s, const char* uri, const char* position) {
+  char* m = darray_new(sizeof(char), 0);
+  json_add(&m,
+           "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/definition\",\"params\":{\"textDocument\":{\"uri\":"
+           "\"%s\"},\"position\":%s}}",
+           uri, position);
+  _add_message(s, m, darray_size(m));
+  darray_del(m);
+}
+
+typedef struct {
+  const char* name;    // in the text, with what is around it. ^ stands in front of the clicked character
+  const char* targets; // "line:first-last", from 0, joined by spaces
+} Click;
+
+static void _add_targets(char** out, Json locations) {
+  for (Json l = json_first(locations); l; l = json_next(l)) {
+    Json range = json_get(l, "range");
+    int32_t line, first, end_line, last;
+    assert(json_int(json_get(json_get(range, "start"), "line"), &line));
+    assert(json_int(json_get(json_get(range, "start"), "character"), &first));
+    assert(json_int(json_get(json_get(range, "end"), "line"), &end_line) && end_line == line);
+    assert(json_int(json_get(json_get(range, "end"), "character"), &last));
+    json_add(out, "%s%d:%d-%d", darray_size(*out) ? " " : "", line, first, last);
+  }
+}
+
+// `text` is ASCII, with \n.
+static void _expect_definitions(const char* text, const Click* clicks, size_t size) {
+  Session s = _new_session();
+  _open(&s, "u", 1, text, strlen(text));
+  for (size_t i = 0; i < size; i++) {
+    const char* mark = strchr(clicks[i].name, '^');
+    char name[64];
+    snprintf(name, sizeof(name), "%.*s%s", (int)(mark - clicks[i].name), clicks[i].name, mark + 1);
+    const char* found = strstr(text, name);
+    assert(found && !strstr(found + 1, name));
+    const char* at = found + (mark - clicks[i].name);
+    int32_t line = 0;
+    const char* line_start = text;
+    for (const char* c = text; c < at; c++) {
+      if (*c == '\n') {
+        line++;
+        line_start = c + 1;
+      }
+    }
+    char position[64];
+    snprintf(position, sizeof(position), "{\"line\":%d,\"character\":%d}", line, (int)(at - line_start));
+    _ask_definition(&s, "u", position);
+  }
+  char* answers = _run(&s);
+  _next_message(&s); // diagnostics
+  for (size_t i = 0; i < size; i++) {
+    char* actual = darray_new(sizeof(char), 0);
+    _add_targets(&actual, json_get(_next_message(&s), "result"));
+    darray_push(actual, '\0');
+    if (strcmp(actual, clicks[i].targets) != 0) {
+      printf("\n%s\nexpected %s\nactual   %s\n", clicks[i].name, clicks[i].targets, actual);
+      exit(1);
+    }
+    darray_del(actual);
+  }
+  _end(&s, answers);
+}
+
+#define EXPECT_DEFINITIONS(text, ...)                                                                                  \
+  _expect_definitions(text, (Click[]){__VA_ARGS__}, sizeof((Click[]){__VA_ARGS__}) / sizeof(Click))
+
+static void test_definitions(void) {
+  EXPECT_DEFINITIONS(
+      "[[vpa]]\n"                       // 0
+      "%ignore @sp # @a\n"              // 1
+      "%define ID /[a-z]+/\n"           // 2
+      "%effect .h = @a | .end\n"        // 3
+      "%example 'x' .h = @a\n"          // 4
+      "main = {\n"                      // 5
+      "  /\\{ID}1/ @a\n"                // 6
+      "  ID @only\n"                    // 7
+      "  *mod\n"                        // 8
+      "  sub &other .user\n"            // 9
+      "  /x/ .h\n"                      // 10
+      "  EOF .end\n"                    // 11
+      "}\n"                             // 12
+      "*mod = @{\n"                     // 13
+      "  \"\\\"+\"\n"                   // 14
+      "}\n"                             // 15
+      "sub = \"(\" .begin {\n"          // 16
+      "  / / @sp\n"                     // 17
+      "  /z/ @a .end\n"                 // 18
+      "}\n"                             // 19
+      "other = { /o/ @sp }\n"           // 20
+      "[[ll]]\n"                        // 21
+      "main = @a rule* [ @only : sub\n" // 22
+      "  '\"\\{2b}' ]\n"                // 23
+      "sub = rule+<@only>\n"            // 24
+      "rule = sub @a? @none\n",         // 25
+      // tokens: where the lexer emits them, not %ignore and %example
+      {"= ^@a rule", "3:13-15 6:11-13 18:6-8"}, {"[ @onl^y", "7:5-10"}, {"<@only^>", "7:5-10"},
+      {"1/ ^@a", "3:13-15 18:6-8"}, {"%ignore @^sp", "17:6-9 20:14-17"}, {"'x' .h = ^@a", "3:13-15 6:11-13 18:6-8"},
+      {"^@none", ""}, {"# @^a", ""}, {"'\"^\\{2b}'", "14:2-7"}, {"\"^\\\"+\"", ""},
+      // rules, and the other part of a scope
+      {"@a ^rule*", "25:0-4"}, {"= ^sub @a?", "24:0-3"}, {"^sub = \"", "24:0-3"}, {"^sub = rule", "16:0-3"},
+      {"rul^e = sub", ""}, {"^other = ", ""}, {": s^ub", ""}, {"^main = {", "22:0-4"}, {"^main = @a", "5:0-4"},
+      // names of the lexer
+      {"/^\\{ID}1", "2:8-10"}, {"\\{I^D}1", "2:8-10"}, {"  ^ID @only", "2:8-10"}, {"define ^ID", ""},
+      {"  ^*mod\n", "13:0-4"}, {"^*mod =", ""}, {"  s^ub &", "16:0-3"}, {"&^other", "20:0-5"}, {"/x/ .^h", "3:8-10"},
+      {"'x' .^h", "3:8-10"}, {".us^er", ""}, {"EOF .^end", ""}, {"^EOF", ""});
+  // errors in each section
+  EXPECT_DEFINITIONS(
+      "[[vpa]]\nmain = {\n  /a/ @a ^^\n  s @b @\n  EOF .end\n}\ns = '(' .begin {\n  /b/ @b )\n}\n[[ll]]\n"
+      "main = > @a\ns = @b s s2 = \n",
+      {"> ^@a", "2:6-8"}, {"= ^@b s", "3:4-6 7:6-8"}, {"  ^s @b", "6:0-1"}, {"@b ^s", "11:0-1"}, {"^s = '", "11:0-1"});
+  EXPECT_DEFINITIONS("[[vpa]]\nmain = {\n  'a^' @a", {"@^a", ""}); // not closed
+}
+
+// --- Random changes: the same diagnostics and definitions as opening the final text ---
 
 typedef struct {
   int32_t* cps; // darray
@@ -332,7 +449,9 @@ static void _random_change(uint32_t* seed, Text* t, char** changes) {
 }
 
 // `size` messages. After each `period`, the first text comes back as a whole.
-static void _expect_same_as_opened(uint32_t seed, const char* first, int32_t size, int32_t period) {
+// `found_size`: how many names had a definition
+static void _expect_same_as_opened(uint32_t seed, const char* first, int32_t size, int32_t period,
+                                   int32_t* found_size) {
   Session s = _new_session();
   Text t = {_decode(first)};
   _open(&s, "edited", 0, first, strlen(first));
@@ -350,9 +469,15 @@ static void _expect_same_as_opened(uint32_t seed, const char* first, int32_t siz
     }
     json_add(&changes, "%c", 0);
     _change(&s, "edited", i, changes);
+    char* position = darray_new(sizeof(char), 0);
+    _add_position(&position, &t, _random_place(&seed, &t, 0, UINT32_MAX));
+    json_add(&position, "%c", 0);
+    _ask_definition(&s, "edited", position);
     darray_del(changes);
     char* text = _encode(t.cps, darray_size(t.cps));
     _open(&s, "opened", i, text, darray_size(text));
+    _ask_definition(&s, "opened", position);
+    darray_del(position);
     _close(&s, "opened");
     darray_del(text);
   }
@@ -363,8 +488,17 @@ static void _expect_same_as_opened(uint32_t seed, const char* first, int32_t siz
     size_t actual_size = (size_t)(json_end(actual) - actual);
     char* diagnostics = darray_new(sizeof(char), actual_size + 1);
     memcpy(diagnostics, actual, actual_size);
+    char* targets = darray_new(sizeof(char), 0);
+    _add_targets(&targets, json_get(_next_message(&s), "result"));
     _expect_diagnostics(&s, "opened", i, diagnostics);
     darray_del(diagnostics);
+    char* expected = darray_new(sizeof(char), 0);
+    _add_targets(&expected, json_get(_next_message(&s), "result"));
+    size_t expected_size = darray_size(expected);
+    assert(darray_size(targets) == expected_size && memcmp(targets, expected, expected_size) == 0);
+    *found_size += expected_size > 0;
+    darray_del(targets);
+    darray_del(expected);
     _next_message(&s); // closed
   }
   darray_del(t.cps);
@@ -375,15 +509,17 @@ static void test_random_changes(void) {
   const char* small = "# 😀 é\r\n[[vpa]]\n%define ID /[a-z]\\w*/\nmain = {\r\n  'a\"😀\\'' @a # \"\n  \"b'\" @b\r\n"
                       "  /[^a-z\\/]+(x|\\{ID})/ @c\r  s\n  EOF .end\n}\ns = \"(\" .begin {\n  '!' @a\n  ')' .end\n}\n"
                       "[[ll]]\nmain = [\n  @a : one\n  @b '=' ?\n  s\n]*\ns = @a+<@c>\n";
+  int32_t found_size = 0;
   for (uint32_t seed = 1; seed <= 20; seed++) {
-    _expect_same_as_opened(seed, small, 60, 7);
+    _expect_same_as_opened(seed, small, 60, 7, &found_size);
   }
-  _expect_same_as_opened(99, small, 400, 1000); // the tree is replaced many times
+  _expect_same_as_opened(99, small, 400, 1000, &found_size); // the tree is replaced many times
   FILE* f = fopen("specs/bootstrap.nest", "rb");
   assert(f);
   char* large = ustr_from_file(f);
   fclose(f);
-  _expect_same_as_opened(5, large, 60, 4);
+  _expect_same_as_opened(5, large, 60, 4, &found_size);
+  assert(found_size > 100);
   ustr_del(large);
 }
 
@@ -452,6 +588,7 @@ static void test_malformed(void) {
       {PARAMS("didOpen", "{\"textDocument\":{\"uri\":\"v\",\"version\":1}}"), "no text"},
       {PARAMS("didOpen", "{" DOCUMENT "}"), "already open"},
       {PARAMS("didClose", "{\"textDocument\":{\"uri\":\"v\"}}"), "not open"},
+      {"{\"id\":3,\"method\":\"textDocument/definition\",\"params\":{" DOCUMENT "}}", "malformed position"},
       {CHANGES("{}"), "no text"},
       {CHANGES("{\"range\":null,\"text\":\"\"}"), "malformed position"},
       {CHANGES("{\"range\":{\"start\":{\"line\":0}},\"text\":\"\"}"), "malformed position"},
@@ -481,6 +618,7 @@ int main(void) {
   RUN(test_positions);
   RUN(test_changes);
   RUN(test_line_ends);
+  RUN(test_definitions);
   RUN(test_random_changes);
   RUN(test_requests);
   RUN(test_malformed);

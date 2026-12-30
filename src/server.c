@@ -1,5 +1,6 @@
 #include "server.h"
 #include "darray.h"
+#include "definition.h"
 #include "jit.h"
 #include "json.h"
 #include "post_process.h"
@@ -228,14 +229,18 @@ static void _respond_error(Json id, int32_t code, const char* message) {
 
 typedef enum { SEVERITY_ERROR = 1, SEVERITY_WARNING = 2 } Severity; // of LSP
 
+static void _add_range(char** out, Position start, Position end) {
+  json_add(out, "\"range\":{\"start\":{\"line\":%d,\"character\":%d},\"end\":{\"line\":%d,\"character\":%d}}",
+           start.line, start.character, end.line, end.character);
+}
+
 static void _add_diagnostic(char** out, Position start, Position end, Severity severity, const char* message) {
   bool is_first = (*out)[darray_size(*out) - 1] == '[';
   size_t message_size = strlen(message);
   ustr_find_error(message_size, message, &message_size); // a long one may be cut inside a character
-  json_add(out,
-           "%s{\"range\":{\"start\":{\"line\":%d,\"character\":%d},\"end\":{\"line\":%d,\"character\":%d}},"
-           "\"severity\":%d,\"source\":\"nest\",\"message\":",
-           is_first ? "" : ",", start.line, start.character, end.line, end.character, severity);
+  json_add(out, is_first ? "{" : ",{");
+  _add_range(out, start, end);
+  json_add(out, ",\"severity\":%d,\"source\":\"nest\",\"message\":", severity);
   json_add_string(out, message, message_size);
   json_add(out, "}");
 }
@@ -393,11 +398,35 @@ static void _did_close(Server* s, Json params) {
   s->documents = darray_grow(s->documents, last);
 }
 
+static void _find_definition(Server* s, Json id, Json params) {
+  Document* d = _read_document(s, json_get(params, "textDocument"));
+  int32_t at = _read_position(d->text, json_get(params, "position")).cp_index;
+  Spans spans = definition_find(&s->grammar, d->tree, d->tree_version, d->text, at);
+  char* locations = darray_new(sizeof(char), 0);
+  json_add(&locations, "[");
+  Position start = _start(d->text);
+  for (size_t i = 0; i < darray_size(spans); i++) {
+    _move_to(&start, spans[i].start);
+    Position end = start;
+    _move_to(&end, spans[i].end);
+    json_add(&locations, i ? ",{\"uri\":" : "{\"uri\":");
+    json_add_string(&locations, d->uri, darray_size(d->uri));
+    json_add(&locations, ",");
+    _add_range(&locations, start, end);
+    json_add(&locations, "}");
+  }
+  json_add(&locations, "]");
+  darray_push(locations, '\0');
+  _respond(id, locations);
+  darray_del(locations);
+  darray_del(spans);
+}
+
 static bool _is(char* method, const char* name) {
   return darray_size(method) == strlen(name) && memcmp(method, name, strlen(name)) == 0;
 }
 
-static void _handle_request(Server* s, char* method, Json id) {
+static void _handle_request(Server* s, char* method, Json id, Json params) {
   if (s->is_shut_down) {
     _respond_error(id, INVALID_REQUEST, "the server is shut down");
   } else if (_is(method, "initialize")) {
@@ -407,12 +436,15 @@ static void _handle_request(Server* s, char* method, Json id) {
     }
     s->is_initialized = true;
     _respond(id, "{\"capabilities\":{\"positionEncoding\":\"utf-16\","
-                 "\"textDocumentSync\":{\"openClose\":true,\"change\":2}},\"serverInfo\":{\"name\":\"nest\"}}");
+                 "\"textDocumentSync\":{\"openClose\":true,\"change\":2},\"definitionProvider\":true},"
+                 "\"serverInfo\":{\"name\":\"nest\"}}");
   } else if (!s->is_initialized) {
     _respond_error(id, SERVER_NOT_INITIALIZED, "the server is not initialized");
   } else if (_is(method, "shutdown")) {
     s->is_shut_down = true;
     _respond(id, "null");
+  } else if (_is(method, "textDocument/definition")) {
+    _find_definition(s, id, params);
   } else {
     _respond_error(id, METHOD_NOT_FOUND, "method not found");
   }
@@ -442,10 +474,11 @@ static void _handle(Server* s, const char* text) {
     _die("no method");
   }
   Json id = json_get(message, "id");
+  Json params = json_get(message, "params");
   if (id) {
-    _handle_request(s, method, id);
+    _handle_request(s, method, id, params);
   } else {
-    _handle_notification(s, method, json_get(message, "params"));
+    _handle_notification(s, method, params);
   }
   darray_del(method);
 }

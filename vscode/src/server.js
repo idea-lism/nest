@@ -6,6 +6,8 @@ const { spawn } = require("node:child_process");
 function startServer(file, { onDiagnostics, onExit }) {
   const child = spawn(file, ["s"]);
   const queue = []; // until it is initialized
+  const waiting = new Map(); // id of a request => what to do with its result
+  let requestCount = 0;
   let isReady = false;
   let isStopped = false;
   let output = Buffer.alloc(0);
@@ -17,6 +19,14 @@ function startServer(file, { onDiagnostics, onExit }) {
     child.stdin.write(content);
   }
 
+  function sendWhenReady(message) {
+    if (isReady) {
+      send(message);
+    } else {
+      queue.push(message);
+    }
+  }
+
   function receive(message) {
     if (message.method === "textDocument/publishDiagnostics") {
       onDiagnostics(message.params);
@@ -24,6 +34,9 @@ function startServer(file, { onDiagnostics, onExit }) {
       isReady = true;
       send({ method: "initialized", params: {} });
       queue.forEach(send);
+    } else if (waiting.has(message.id)) {
+      waiting.get(message.id)(message.result);
+      waiting.delete(message.id);
     }
   }
 
@@ -33,6 +46,7 @@ function startServer(file, { onDiagnostics, onExit }) {
         isStopped = true;
         onExit(reason);
       }
+      waiting.forEach((answer) => answer());
       resolve();
     }
     child.on("error", (error) => end(error.message));
@@ -58,13 +72,14 @@ function startServer(file, { onDiagnostics, onExit }) {
 
   return {
     file,
-    notify(method, params) {
-      if (isReady) {
-        send({ method, params });
-      } else {
-        queue.push({ method, params });
-      }
-    },
+    notify: (method, params) => sendWhenReady({ method, params }),
+    // A promise of the result, undefined if there is none: an older nest doesn't know each method.
+    request: (method, params) =>
+      new Promise((resolve) => {
+        const id = ++requestCount;
+        waiting.set(id, resolve);
+        sendWhenReady({ id, method, params });
+      }),
     // It has nothing to save.
     stop() {
       isStopped = true;

@@ -8,7 +8,7 @@ In `vscode/`: syntax highlighting, errors in `.nest` files, and a workbench to t
 - Live: a valid change of the grammar shows in the text by itself, and so does any change of the text.
 - A broken grammar or a slow parser never disturbs editing.
 
-Not yet: outline, go to definition, completion, a view of the tree, the user's hooks in the workbench.
+Not yet: outline, completion, a view of the tree, the user's hooks in the workbench.
 
 ## Constraints
 

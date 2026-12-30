@@ -41,7 +41,7 @@ gen_str_header "build/nest_usage.inc", from: "doc/usage.md"
 gen_str_header "build/nest_reference.inc", from: "specs/bootstrap.nest"
 
 exe "nest",
-  srcs: %w[src/nest.c src/run.c src/server.c src/jit.c src/module_gen.c src/wasm_gen.c src/print.c src/lexer.c src/ll_parser.c src/tree.c src/header_gen.c src/main_gen.c src/tree_gen.c src/post_process.c src/parse.c src/c_keyword.c src/vpa_gen.c src/ll.c src/ll_gen.c src/aut_gen.c src/aut.c src/re.c src/re_ir.c src/symtab.c src/codegen.c src/bitset.c src/darray.c],
+  srcs: %w[src/nest.c src/run.c src/server.c src/definition.c src/jit.c src/module_gen.c src/wasm_gen.c src/print.c src/lexer.c src/ll_parser.c src/tree.c src/header_gen.c src/main_gen.c src/tree_gen.c src/post_process.c src/parse.c src/c_keyword.c src/vpa_gen.c src/ll.c src/ll_gen.c src/aut_gen.c src/aut.c src/re.c src/re_ir.c src/symtab.c src/codegen.c src/bitset.c src/darray.c],
   deps: %w[json ustr mir],
   order_deps: %w[build/nest_runtime.inc build/nest_wasm_runtime.inc build/nest_wasm_loader.inc build/nest_wasm_types.inc build/nest_syntax.inc build/nest_skill.inc build/nest_usage.inc build/nest_reference.inc]
 
@@ -146,6 +146,12 @@ exe "test_codegen",
 package "nest-#{VERSION}-#{PLATFORM}",
   exe: "nest",
   files: %w[LICENSE README.md]
+
+# The VS Code extension. Needs pnpm, which downloads vsce.
+generate "build/nest.vsix",
+  from: Dir["vscode/{*.json,README.md,.vscodeignore,src/*,syntaxes/*}"].sort,
+  cmd: "cd vscode && pnpm dlx @vscode/vsce package --allow-missing-repository --out ../build/nest.vsix"
+phony "vsix", from: "build/nest.vsix"
 
 debug    cflags: "-O0 -g -fsanitize=address -fsanitize=undefined -DXMALLOC_TRACE"
 release  cflags: "-O2#{" -mmacosx-version-min=11.0" if OS == "macos"}"

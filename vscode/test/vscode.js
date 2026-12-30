@@ -24,6 +24,7 @@ const state = {
   activeDocument: undefined,
   status: undefined, // text of the status bar, undefined while it is hidden
   provider: undefined, // of semantic tokens
+  definitionProvider: undefined,
 };
 
 class Position {
@@ -39,6 +40,12 @@ class Range {
   }
   get numbers() {
     return [this.start.line, this.start.character, this.end.line, this.end.character];
+  }
+}
+
+class Location {
+  constructor(uri, range) {
+    Object.assign(this, { uri, range });
   }
 }
 
@@ -68,6 +75,7 @@ const statusBarItem = {
 const vscode = {
   Position,
   Range,
+  Location,
   Diagnostic,
   DiagnosticSeverity: { Error: 0, Warning: 1 },
   StatusBarAlignment: { Left: 1 },
@@ -115,6 +123,7 @@ const vscode = {
       events.emit("open", document);
       return document;
     },
+    registerDefinitionProvider: (selector, provider) => (state.definitionProvider = provider),
     registerDocumentSemanticTokensProvider(selector, provider, legend) {
       state.provider = { ...provider, selector, legend };
       provider.onDidChangeSemanticTokens(() => events.emit("colors"));
