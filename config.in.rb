@@ -143,6 +143,10 @@ exe "test_codegen",
   srcs: %w[test/test_codegen.c src/codegen.c src/darray.c src/xmalloc.c],
   deps: %w[mir]
 
+package "nest-#{VERSION}-#{PLATFORM}",
+  exe: "nest",
+  files: %w[LICENSE README.md]
+
 debug    cflags: "-O0 -g -fsanitize=address -fsanitize=undefined -DXMALLOC_TRACE"
-release  cflags: "-O2"
+release  cflags: "-O2#{" -mmacosx-version-min=11.0" if OS == "macos"}"
 coverage cflags: "-O0 -g -fprofile-instr-generate -fcoverage-mapping"

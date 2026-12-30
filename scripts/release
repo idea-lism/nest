@@ -1,0 +1,11 @@
+#!/bin/sh
+# Releases the last commit with the package of this machine, a Mac. The new tag starts ci.yml: it adds the other packages.
+# Usage: scripts/release vX.Y.Z. Needs `gh` with a login.
+set -e
+
+export VERSION="${1:?usage: scripts/release vX.Y.Z}" # for config.rb
+git diff --quiet HEAD || { echo "there are changes that are not committed"; exit 1; }
+
+scripts/test release
+ninja package
+gh release create "$VERSION" build/release/nest-"$VERSION"-macos-*.tar.gz --target "$(git rev-parse HEAD)" --generate-notes

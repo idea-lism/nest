@@ -1,0 +1,20 @@
+name: macOS
+
+# By hand, `gh workflow run macos.yml`: runners are often not available. scripts/release makes the package on a Mac.
+on:
+  workflow_dispatch:
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+      - name: Install ninja and a clang that knows wasm
+        run: |
+          brew install ninja llvm
+          echo "CC=$(brew --prefix llvm)/bin/clang" >> "$GITHUB_ENV" # Apple's does since Xcode 27
+      - name: Build and test
+        run: scripts/test release

@@ -1,9 +1,9 @@
 name: Wasm
 
-# A release candidate, like prove.yml: the types of `nest w`, and the VS Code extension with its output.
+# For each release, like prove.yml: the types of `nest w`, and the VS Code extension with its output.
 on:
   push:
-    tags: ['v*-rc.*']
+    tags: ['v*']
 
 jobs:
   extension:

@@ -17,8 +17,9 @@ Additional verifications:
 
 CI:
 
-- .github/workflows/ci.yml runs `scripts/test` on macOS, Linux and Windows, and `scripts/test_wasm` on Linux
-- a release takes two tags on the same commit:
-  1. `vX.Y.Z-rc.N`, a candidate, on Linux: .github/workflows/prove.yml runs `scripts/prove`, .github/workflows/wasm.yml the
-     tests of the VS Code extension, and `tsc` on the types of `nest w`
-  2. `vX.Y.Z`: ci.yml makes the release, with `nest`, `README.md` and `LICENSE`. It fails if no candidate has passed both
+- .github/workflows/ci.yml runs `scripts/test` on Linux and Windows, and `scripts/test_wasm` on Linux. macos.yml does macOS,
+  only by hand
+- `ninja package` makes the package of a platform, with `nest`, `README.md` and `LICENSE`
+- `scripts/release vX.Y.Z` makes a release with the macOS package. Its tag starts ci.yml, which adds the others, prove.yml
+  (`scripts/prove`) and wasm.yml (tests of the VS Code extension, and `tsc` on the types of `nest w`). None waits for
+  another: a failed release is deleted by hand

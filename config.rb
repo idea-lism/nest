@@ -77,6 +77,18 @@ def generate dst, from:, cmd:
   $extra_ninja << "build #{dst}: generate #{from.join(' ')}\n  cmd = #{cmd}\n"
 end
 
+# `ninja package`: a .tar.gz, with an executable and other files in a folder of the same name
+def package name, exe:, files:
+  dir = "#{BUILDDIR}/#{name}"
+  generate "#{dir}.tar.gz", from: ["#{BUILDDIR}/#{exe}", *files], cmd: [
+    "rm -rf #{dir}",
+    "mkdir #{dir}",
+    "cp #{BUILDDIR}/#{exe}#{OS == "windows" ? ".exe" : ""} #{files.join(' ')} #{dir}",
+    "COPYFILE_DISABLE=1 tar --no-xattrs -czf #{dir}.tar.gz -C #{BUILDDIR} #{name}", # or macOS adds its metadata
+  ].join(" && ")
+  $extra_ninja << "build package: phony #{dir}.tar.gz\n"
+end
+
 def sh *cmd, **opts
   print "system "
   p cmd
@@ -97,6 +109,10 @@ BASE_CFLAGS = %<
 
 BUILDDIR = "build/#{MODE}"
 
+OS = case RUBY_PLATFORM when /darwin/ then "macos" when /linux/ then "linux" else "windows" end
+PLATFORM = "#{OS}-#{`uname -m`.strip}"
+VERSION = ENV["VERSION"] || "dev" # only for the name of the package
+
 require_relative "config.in.rb"
 
 EXTRA_CFLAGS = $mode_cflags.fetch(MODE) { abort "unknown mode #{MODE}, use one of: #{$mode_cflags.keys.join(' ')}" }
@@ -115,7 +131,7 @@ end
 
 check_wasm_toolchain if $wasms.any?
 
-link_flags = EXTRA_CFLAGS.split.grep(/^-f/).join(' ') # sanitizers and coverage need a runtime
+link_flags = EXTRA_CFLAGS.split.grep(/^-[fm]/).join(' ') # sanitizers and coverage need a runtime, -m: the target
 
 # --- Generate build.ninja ---
 File.open "build.ninja", "w" do |f|

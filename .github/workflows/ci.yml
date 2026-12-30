@@ -3,65 +3,20 @@ name: CI
 on:
   push:
     branches: [main, master]
-    tags: ['v*', '!v*-*'] # candidates: prove.yml and wasm.yml
+    tags: ['v*']
   pull_request:
 
 env:
   MODE: ${{ startsWith(github.ref, 'refs/tags/') && 'release' || 'debug' }}
+  VERSION: ${{ github.ref_name }} # for config.rb
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+permissions:
+  contents: write # to add packages to the release
 
 jobs:
-  # vX.Y.Z needs a candidate vX.Y.Z-rc.N of the same commit that has passed prove.yml and wasm.yml.
-  proved:
-    if: startsWith(github.ref, 'refs/tags/')
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-    steps:
-      - name: Find the release candidate
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          for workflow in prove.yml wasm.yml; do
-            gh run list --workflow $workflow --commit "$GITHUB_SHA" --status success --json headBranch --jq '.[].headBranch' > candidates
-            cat candidates
-            grep "^$GITHUB_REF_NAME-rc\." candidates || { echo "::error::no $GITHUB_REF_NAME-rc.N of this commit has passed $workflow"; exit 1; }
-          done
-
-  macos:
-    needs: proved
-    if: ${{ !failure() && !cancelled() }} # it is skipped without a tag
-    runs-on: macos-latest
-    env:
-      MACOSX_DEPLOYMENT_TARGET: "11.0" # or it is the version of the runner
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: "3.3"
-      - name: Install ninja and a clang that knows wasm
-        run: |
-          brew install ninja llvm
-          echo "CC=$(brew --prefix llvm)/bin/clang" >> "$GITHUB_ENV" # Apple's does since Xcode 27
-      - name: Build and test
-        run: scripts/test "$MODE"
-      - name: Package release
-        if: startsWith(github.ref, 'refs/tags/')
-        run: |
-          pkg="nest-${GITHUB_REF_NAME}-macos-$(uname -m)"
-          mkdir -p dist/"$pkg"
-          cp LICENSE README.md build/release/nest dist/"$pkg"/
-          tar -czf dist/"$pkg".tar.gz -C dist "$pkg"
-      - name: Upload release artifact
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-macos
-          path: dist/*.tar.gz
-
   linux:
-    needs: proved
-    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-24.04
     env:
       CC: clang-18
@@ -83,21 +38,13 @@ jobs:
         run: scripts/test_wasm "$MODE"
       - name: Package release
         if: startsWith(github.ref, 'refs/tags/')
-        run: |
-          pkg="nest-${GITHUB_REF_NAME}-linux-$(uname -m)"
-          mkdir -p dist/"$pkg"
-          cp LICENSE README.md build/release/nest dist/"$pkg"/
-          tar -czf dist/"$pkg".tar.gz -C dist "$pkg"
-      - name: Upload release artifact
+        run: ninja package
+      - name: Add it to the release # of scripts/release
         if: startsWith(github.ref, 'refs/tags/')
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-linux
-          path: dist/*.tar.gz
+        shell: bash
+        run: gh release upload "$VERSION" build/release/*.tar.gz --clobber
 
   windows:
-    needs: proved
-    if: ${{ !failure() && !cancelled() }}
     runs-on: windows-latest
     env:
       CC: clang
@@ -121,28 +68,20 @@ jobs:
         run: scripts/test "$MODE"
       - name: Package release
         if: startsWith(github.ref, 'refs/tags/')
-        run: |
-          pkg="nest-${GITHUB_REF_NAME}-windows-$(uname -m)"
-          mkdir -p dist/"$pkg"
-          cp LICENSE README.md build/release/nest.exe dist/"$pkg"/
-          tar -czf dist/"$pkg".tar.gz -C dist "$pkg"
-      - name: Upload release artifact
+        run: ninja package
+      - name: Add it to the release # of scripts/release
         if: startsWith(github.ref, 'refs/tags/')
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-windows
-          path: dist/*.tar.gz
+        shell: bash
+        run: gh release upload "$VERSION" build/release/*.tar.gz --clobber
 
   # The packages on machines without the build tools: runs the example of `nest h usage`.
   verify:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [macos, linux, windows]
+    needs: [linux, windows]
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-15, name: macos }
-          - { os: macos-latest, name: macos }
           - { os: ubuntu-22.04, name: linux }
           - { os: ubuntu-24.04, name: linux }
           - { os: windows-latest, name: windows }
@@ -151,9 +90,8 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: release-${{ matrix.name }}
+      - name: Download it
+        run: gh release download "$VERSION" --pattern '*-${{ matrix.name }}-*'
       - name: Run nest
         run: |
           tar -xzf nest-*.tar.gz
@@ -168,22 +106,3 @@ jobs:
           ./nest c conf.nest -p conf
           gcc -std=c11 main.c -o main
           ./main | tr -d '\r' | diff expected.txt -
-
-  release:
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: [verify]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Download release artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: dist
-          pattern: release-*
-          merge-multiple: true
-      - name: Publish GitHub release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/*.tar.gz
-          generate_release_notes: true

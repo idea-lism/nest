@@ -1,9 +1,9 @@
 name: Prove
 
-# A release candidate. ci.yml builds vX.Y.Z only if this and wasm.yml have passed on its commit.
+# For each release, but it does not wait for this.
 on:
   push:
-    tags: ['v*-rc.*']
+    tags: ['v*']
 
 jobs:
   prove:

@@ -140,6 +140,7 @@ nest/
 │   ├── test                  # build, run every test_* binary and the examples
 │   ├── test_wasm             # runs test_wasm.js. Needs Node.js 24
 │   ├── test_types            # checks the types of `nest w` with TypeScript
+│   ├── release               # releases the last commit, with the package for macOS. ci.yml adds the others
 │   ├── coverage              # HTML report of what the tests run
 │   ├── test_examples         # generated parsers on test/examples/
 │   ├── prove                 # checks proofs/, then their model against `nest p`. Needs Lean
